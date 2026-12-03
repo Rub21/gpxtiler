@@ -58,10 +58,26 @@ func ParseModeSpeeds(s string) (ModeSpeeds, error) {
 	return ModeSpeeds{Walk: v[0], Bike: v[1], Vehicle: v[2]}, nil
 }
 
-// String gives the km/h form back, "7,30,250", for the flag help and dump_state.
+// KMH gives the three speeds back in km/h, for dump_state.mode_speeds.
+func (m ModeSpeeds) KMH() []float64 {
+	f := func(v float64) float64 { return math.Round(v*3.6*1e6) / 1e6 }
+	return []float64{f(m.Walk), f(m.Bike), f(m.Vehicle)}
+}
+
+// ModeSpeedsFromKMH is the opposite of KMH, with the checks of ParseModeSpeeds.
+func ModeSpeedsFromKMH(kmh []float64) (ModeSpeeds, error) {
+	s := make([]string, len(kmh))
+	for i, v := range kmh {
+		s[i] = strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return ParseModeSpeeds(strings.Join(s, ","))
+}
+
+// String gives the km/h form back, "7,30,250", for the flag help and the logs.
 func (m ModeSpeeds) String() string {
-	f := func(v float64) string { return strconv.FormatFloat(math.Round(v*3.6*1e6)/1e6, 'f', -1, 64) }
-	return f(m.Walk) + "," + f(m.Bike) + "," + f(m.Vehicle)
+	k := m.KMH()
+	f := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	return f(k[0]) + "," + f(k[1]) + "," + f(k[2])
 }
 
 // The first year with GPS traces worth keeping. Older times are GPS clocks
@@ -74,20 +90,32 @@ func validTime(t, uploaded time.Time) bool {
 	return !t.IsZero() && !t.Before(minTime) && !t.After(uploaded.Add(24*time.Hour))
 }
 
-// YearOf is the year of a line: the GPS time of its first timed point when
-// that time is valid, else the upload time (no timed point, or a first time
-// before 2000 or after the upload).
-func YearOf(pts []Point, uploaded time.Time) int16 {
+// TimesOf returns started_at and ended_at of a line: the first and the last
+// valid GPS time of its points. When the line has no timed point, or its
+// first time is not valid (before 2000 or after the upload), the times are
+// not trusted: start is the upload time and end is zero.
+func TimesOf(pts []Point, uploaded time.Time) (start, end time.Time) {
 	for _, p := range pts {
 		if p.Time.IsZero() {
 			continue
 		}
-		if validTime(p.Time, uploaded) {
-			return int16(p.Time.UTC().Year())
+		if !validTime(p.Time, uploaded) {
+			if start.IsZero() {
+				break // the first time is bad: do not trust the others
+			}
+			continue
 		}
-		break // the first time is bad: do not trust the others
+		if start.IsZero() || p.Time.Before(start) {
+			start = p.Time
+		}
+		if end.IsZero() || p.Time.After(end) {
+			end = p.Time
+		}
 	}
-	return int16(uploaded.UTC().Year())
+	if start.IsZero() {
+		return uploaded, time.Time{}
+	}
+	return start, end
 }
 
 // edgeSpeeds returns the speed of every edge with a valid time at both

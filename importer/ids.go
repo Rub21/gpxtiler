@@ -166,7 +166,7 @@ func RunIDs(ctx context.Context, conn *pgx.Conn, f *Fetcher, list []int64, cfg C
 			continue
 		}
 		// The original file has no upload time. These traces were uploaded
-		// after the dump, so now is close enough for the year.
+		// after the dump, so now is close enough for started_at.
 		uploaded := time.Now()
 		st.Segments += b.addNew(&Trace{ID: id, Uploaded: uploaded, Segments: segs}, split, exp)
 		st.Inserted++

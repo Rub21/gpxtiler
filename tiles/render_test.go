@@ -244,8 +244,8 @@ func TestServer(t *testing.T) {
 	// row that does not start where the one before ends is another line.
 	_, err := pool.Exec(context.Background(), `
 		INSERT INTO traces (gpx_id) VALUES (2);
-		INSERT INTO trace_segments (gpx_id, trackid, segment, year, mode, geom)
-		SELECT 2, trackid, segment, 2026, mode, ST_Transform(ST_GeomFromText(wkt, 4326), 3857)
+		INSERT INTO trace_segments (gpx_id, trackid, segment, started_at, mode, geom)
+		SELECT 2, trackid, segment, '2026-06-01T00:00:00Z', mode, ST_Transform(ST_GeomFromText(wkt, 4326), 3857)
 		FROM (VALUES
 			(0, 0, 1, 'LINESTRING Z (9.60 47.20 1, 9.61 47.20 2)'),
 			(0, 1, 1, 'LINESTRING Z (9.61 47.20 2, 9.62 47.21 3)'),
@@ -264,8 +264,8 @@ func TestServer(t *testing.T) {
 	// A trace with more points than TraceMaxPoints is not served. Its rows
 	// have 10 points: the limit counts the point of a cut twice.
 	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO trace_segments (gpx_id, trackid, segment, year, mode, geom)
-		VALUES (2, 2, 0, 2026, 0, ST_Transform(ST_GeomFromText('LINESTRING Z (9.90 47.50 8, 9.91 47.51 9)', 4326), 3857))`); err != nil {
+		INSERT INTO trace_segments (gpx_id, trackid, segment, started_at, mode, geom)
+		VALUES (2, 2, 0, '2026-06-01T00:00:00Z', 0, ST_Transform(ST_GeomFromText('LINESTRING Z (9.90 47.50 8, 9.91 47.51 9)', 4326), 3857))`); err != nil {
 		t.Fatal(err)
 	}
 	if resp, body := get("/traces/2"); resp.StatusCode != 413 || !bytes.Contains(body, []byte("the limit is 8")) {

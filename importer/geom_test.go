@@ -11,12 +11,20 @@ import (
 var testUploaded = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // lowParts flattens the groups of one zoom, for tests that only count parts.
-func lowParts(groups map[LowKey][][]XY) [][]XY {
+func lowParts(groups map[LowKey]*LowGroup) [][]XY {
 	var out [][]XY
-	for _, parts := range groups {
-		out = append(out, parts...)
+	for _, g := range groups {
+		out = append(out, g.Parts...)
 	}
 	return out
+}
+
+// partsOf is the number of parts of one group, 0 when there is no group.
+func partsOf(groups map[LowKey]*LowGroup, key LowKey) int {
+	if g := groups[key]; g != nil {
+		return len(g.Parts)
+	}
+	return 0
 }
 
 func near(a, b, tol float64) bool { return math.Abs(a-b) <= tol }
@@ -229,22 +237,26 @@ func TestBuildTrackGroupsLowByYearAndMode(t *testing.T) {
 	}
 	wl, wlow := BuildTrack(walk, up, ModeUnknown, cfg)
 	dl, dlow := BuildTrack(drive, up, ModeUnknown, cfg)
-	if len(wl) != 1 || wl[0].Year != 2019 || wl[0].Mode != ModeWalk {
+	if len(wl) != 1 || !wl[0].Start.Equal(walk[0].Time) || !wl[0].End.Equal(walk[9].Time) || wl[0].Mode != ModeWalk {
 		t.Errorf("walk lines = %+v, want one 2019 walk", wl)
 	}
-	if len(dl) != 1 || dl[0].Year != 2020 || dl[0].Mode != ModeVehicle {
+	if len(dl) != 1 || !dl[0].Start.Equal(drive[0].Time) || dl[0].Mode != ModeVehicle {
 		t.Errorf("drive lines = %+v, want one 2020 vehicle", dl)
 	}
-	if len(wlow[8][LowKey{2019, ModeWalk}]) != 1 || len(wlow[8]) != 1 {
+	if partsOf(wlow[8], LowKey{2019, ModeWalk}) != 1 || len(wlow[8]) != 1 {
 		t.Errorf("walk low = %v", wlow[8])
 	}
-	if len(dlow[8][LowKey{2020, ModeVehicle}]) != 1 || len(dlow[8]) != 1 {
+	// The row of the copy starts with its first line.
+	if g := wlow[8][LowKey{2019, ModeWalk}]; g != nil && !g.Start.Equal(walk[0].Time) {
+		t.Errorf("walk low starts at %s, want %s", g.Start, walk[0].Time)
+	}
+	if partsOf(dlow[8], LowKey{2020, ModeVehicle}) != 1 || len(dlow[8]) != 1 {
 		t.Errorf("drive low = %v", dlow[8])
 	}
 }
 
 // One <trkseg> has one mode: every chunk and every jump part gets it, the
-// year stays per line.
+// start time stays per line.
 func TestBuildTrackOneModePerPiece(t *testing.T) {
 	up := time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC)
 	pts := pathAt(20, 1.39, time.Second, time.Date(2019, 12, 31, 23, 59, 55, 0, time.UTC))
@@ -263,8 +275,8 @@ func TestBuildTrackOneModePerPiece(t *testing.T) {
 			t.Errorf("line %d mode = %d, want walk", i, l.Mode)
 		}
 	}
-	if lines[0].Year != 2019 || lines[1].Year != 2020 {
-		t.Errorf("years = %d %d, want 2019 2020", lines[0].Year, lines[1].Year)
+	if y0, y1 := lines[0].Start.Year(), lines[1].Start.Year(); y0 != 2019 || y1 != 2020 {
+		t.Errorf("years = %d %d, want 2019 2020", y0, y1)
 	}
 	for key := range lows[8] {
 		if key.Mode != ModeWalk {
@@ -286,7 +298,7 @@ func TestBuildTrackFallbackMode(t *testing.T) {
 	if len(lines) != 1 || lines[0].Mode != ModeBike {
 		t.Fatalf("lines = %+v, want bike", lines)
 	}
-	if len(lows[8][LowKey{2020, ModeBike}]) != 1 {
+	if partsOf(lows[8], LowKey{2020, ModeBike}) != 1 {
 		t.Errorf("low = %v", lows[8])
 	}
 }
@@ -303,15 +315,16 @@ func TestBuildTrackDropsNullIsland(t *testing.T) {
 	}
 }
 
-// Without times, the year is the upload year and the mode is unknown.
+// Without times, the line starts at the upload time, has no end and the
+// mode is unknown.
 func TestBuildTrackNoTimes(t *testing.T) {
 	up := time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC)
 	pts := []Point{{Lon: 0, Lat: 0.0001}, {Lon: 0.001}, {Lon: 0.002}}
 	lines, lows := BuildTrack(pts, up, ModeUnknown, SplitConfig{MaxPoints: 1000, MaxLength: 1e9, LowZooms: []int{8}, Speeds: DefaultModeSpeeds()})
-	if len(lines) != 1 || lines[0].Year != 2020 || lines[0].Mode != ModeUnknown {
+	if len(lines) != 1 || !lines[0].Start.Equal(up) || !lines[0].End.IsZero() || lines[0].Mode != ModeUnknown {
 		t.Fatalf("lines = %+v", lines)
 	}
-	if len(lows[8][LowKey{2020, ModeUnknown}]) != 1 {
+	if partsOf(lows[8], LowKey{2020, ModeUnknown}) != 1 {
 		t.Errorf("low = %v", lows[8])
 	}
 }

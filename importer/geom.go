@@ -26,16 +26,21 @@ func ToMercator(lon, lat float64) XY {
 type Line struct {
 	Points     []XY
 	Ele        []float64 // altitude of every point in meters, 0 when the point has none
-	Start, End time.Time // zero when no point has a time
-	Year       int16     // partition key: YearOf
+	Start, End time.Time // started_at and ended_at: see TimesOf
 	Mode       Mode      // the mode of its <trkseg>
 }
 
 // LowKey groups the parts of a simplified copy: one row of
-// trace_segments_z<N> per trace, trackid, year and mode.
+// trace_segments_z<N> per trace, trackid, year of started_at and mode.
 type LowKey struct {
-	Year int16
+	Year int // of the start time of the part, in UTC: its partition
 	Mode Mode
+}
+
+// LowGroup is one row of trace_segments_z<N>.
+type LowGroup struct {
+	Start time.Time // started_at: the first start time of its parts
+	Parts [][]XY
 }
 
 // SplitConfig says how to cut a <trkseg> into lines.
@@ -58,9 +63,9 @@ func LowTolerance(z int) float64 {
 //   - low: per low zoom, the parts of the simplified MultiLineStrings for
 //     trace_segments_z<zoom>, grouped by year and mode
 //
-// uploaded is when the trace was uploaded: the year of a line is the GPS
-// time of its first point when that time is possible, else the upload
-// year (see YearOf). The mode is one per piece of the <trkseg>: the median
+// uploaded is when the trace was uploaded: the start time of a line is its
+// first GPS time when that time is possible, else the upload time (see
+// TimesOf). The mode is one per piece of the <trkseg>: the median
 // speed of its edges (see modeOfSpeeds), or fallback when the piece has too
 // few timed edges. fallback is the mode of the whole trace.
 //
@@ -71,8 +76,8 @@ func LowTolerance(z int) float64 {
 // For low, the piece is also cut at GPS jumps (edges longer than
 // LowMaxJump), so a jump never shows at low zooms. The lines keep the jumps:
 // serve draws them dimmer, like the current tiles.
-func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig) (lines []Line, low map[int]map[LowKey][][]XY) {
-	low = map[int]map[LowKey][][]XY{}
+func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig) (lines []Line, low map[int]map[LowKey]*LowGroup) {
+	low = map[int]map[LowKey]*LowGroup{}
 	for _, piece := range splitDateline(validPoints(pts)) {
 		if len(piece) < 2 {
 			continue
@@ -83,14 +88,23 @@ func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig)
 		}
 		lines = append(lines, chunk(piece, uploaded, mode, cfg.MaxPoints, cfg.MaxLength)...)
 		for _, part := range splitJumps(piece, cfg.LowMaxJump) {
-			key := LowKey{Year: YearOf(part, uploaded), Mode: mode}
+			start, _ := TimesOf(part, uploaded)
+			key := LowKey{Year: start.UTC().Year(), Mode: mode}
 			xy := project(part)
 			for _, z := range cfg.LowZooms {
 				if s := Simplify(xy, LowTolerance(z)); len(s) >= 2 {
 					if low[z] == nil {
-						low[z] = map[LowKey][][]XY{}
+						low[z] = map[LowKey]*LowGroup{}
 					}
-					low[z][key] = append(low[z][key], s)
+					g := low[z][key]
+					if g == nil {
+						g = &LowGroup{Start: start}
+						low[z][key] = g
+					}
+					if start.Before(g.Start) {
+						g.Start = start
+					}
+					g.Parts = append(g.Parts, s)
 				}
 			}
 		}
@@ -193,18 +207,10 @@ func chunk(pts []Point, uploaded time.Time, mode Mode, maxPoints int, maxLength 
 }
 
 func makeLine(pts []Point, uploaded time.Time, mode Mode) Line {
-	l := Line{Points: project(pts), Ele: make([]float64, len(pts)), Year: YearOf(pts, uploaded), Mode: mode}
+	l := Line{Points: project(pts), Ele: make([]float64, len(pts)), Mode: mode}
+	l.Start, l.End = TimesOf(pts, uploaded)
 	for i, p := range pts {
 		l.Ele[i] = p.Ele
-		if p.Time.IsZero() {
-			continue
-		}
-		if l.Start.IsZero() || p.Time.Before(l.Start) {
-			l.Start = p.Time
-		}
-		if l.End.IsZero() || p.Time.After(l.End) {
-			l.End = p.Time
-		}
 	}
 	return l
 }
