@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:19-3.7
     platform: linux/amd64
     environment:
       POSTGRES_USER: gpxtiler
@@ -9,7 +9,7 @@ services:
     ports:
       - "54329:5432"
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - db-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U gpxtiler"]
       interval: 2s
@@ -17,7 +17,7 @@ services:
       retries: 30
 
   test:
-    image: golang:1.24-bookworm
+    image: golang:1.27-trixie
     working_dir: /src
     volumes:
       - .:/src

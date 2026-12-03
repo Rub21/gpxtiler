@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgis:
-        image: postgis/postgis:17-3.5
+        image: postgis/postgis:19-3.7
         env:
           POSTGRES_USER: gpxtiler
           POSTGRES_PASSWORD: gpxtiler
@@ -25,8 +25,8 @@ jobs:
     env:
       GPXTILER_TEST_DB: postgres://gpxtiler:gpxtiler@localhost:5432/gpxtiler
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: gofmt
