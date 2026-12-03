@@ -27,24 +27,30 @@ func modeOf(pts []Point) Mode {
 	return m
 }
 
-func TestYearOf(t *testing.T) {
+func TestTimesOf(t *testing.T) {
 	t0 := time.Date(2019, 12, 31, 23, 0, 0, 0, time.UTC)
+	none := time.Time{}
+	// A good first time, then a clock error: the bad time is left out.
+	mixed := pathAt(3, 10, time.Second, t0)
+	mixed[1].Time = time.Unix(0, 0).UTC()
 	cases := []struct {
-		name string
-		pts  []Point
-		want int16
+		name       string
+		pts        []Point
+		start, end time.Time
 	}{
-		{"gps time", pathAt(3, 10, time.Second, t0), 2019},
-		{"no time", pathAt(3, 10, time.Second, time.Time{}), 2020},
-		{"1970", pathAt(3, 10, time.Second, time.Unix(0, 0).UTC()), 2020},
-		{"before 2000", pathAt(3, 10, time.Second, time.Date(1999, 12, 31, 0, 0, 0, 0, time.UTC)), 2020},
-		{"future", pathAt(3, 10, time.Second, uploaded.Add(48*time.Hour)), 2020},
-		{"same day as upload", pathAt(3, 10, time.Second, uploaded.Add(2*time.Hour)), 2020},
-		{"first point without time", append([]Point{{Lon: 0}}, pathAt(2, 10, time.Second, t0)...), 2019},
+		{"gps time", pathAt(3, 10, time.Second, t0), t0, t0.Add(2 * time.Second)},
+		{"no time", pathAt(3, 10, time.Second, none), uploaded, none},
+		{"1970", pathAt(3, 10, time.Second, time.Unix(0, 0).UTC()), uploaded, none},
+		{"before 2000", pathAt(3, 10, time.Second, time.Date(1999, 12, 31, 0, 0, 0, 0, time.UTC)), uploaded, none},
+		{"future", pathAt(3, 10, time.Second, uploaded.Add(48*time.Hour)), uploaded, none},
+		{"same day as upload", pathAt(3, 10, time.Second, uploaded.Add(2*time.Hour)), uploaded.Add(2 * time.Hour), uploaded.Add(2*time.Hour + 2*time.Second)},
+		{"first point without time", append([]Point{{Lon: 0}}, pathAt(2, 10, time.Second, t0)...), t0, t0.Add(time.Second)},
+		{"bad time in the middle", mixed, t0, t0.Add(2 * time.Second)},
 	}
 	for _, c := range cases {
-		if got := YearOf(c.pts, uploaded); got != c.want {
-			t.Errorf("%s: year = %d, want %d", c.name, got, c.want)
+		start, end := TimesOf(c.pts, uploaded)
+		if !start.Equal(c.start) || !end.Equal(c.end) {
+			t.Errorf("%s: got %s to %s, want %s to %s", c.name, start, end, c.start, c.end)
 		}
 	}
 }

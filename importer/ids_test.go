@@ -71,7 +71,7 @@ func TestRunIDsYear(t *testing.T) {
 	if _, err := RunIDs(ctx, conn, f, []int64{100, 103}, cfg, DefaultIDsConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 103 AND year = extract(year FROM now())"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 103 AND extract(year FROM started_at) = extract(year FROM now()) AND ended_at IS NULL"); n != 1 {
 		t.Errorf("trace 103 should have the current year")
 	}
 }

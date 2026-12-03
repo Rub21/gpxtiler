@@ -82,7 +82,7 @@ func Run(ctx context.Context, conn *pgx.Conn, in io.Reader, cfg Config) (Stats, 
 	st.DumpTime = rd.DumpTime
 
 	var last time.Time
-	var savedSpeeds *string
+	var savedSpeeds []float64
 	err = conn.QueryRow(ctx, "SELECT timestamp, mode_speeds FROM dump_state").Scan(&last, &savedSpeeds)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -92,9 +92,9 @@ func Run(ctx context.Context, conn *pgx.Conn, in io.Reader, cfg Config) (Stats, 
 	case rd.DumpTime.Before(last):
 		return st, fmt.Errorf("dump time %s is older than the loaded dump %s",
 			rd.DumpTime.Format(time.RFC3339), last.Format(time.RFC3339))
-	case savedSpeeds != nil && *savedSpeeds != cfg.Speeds.String():
+	case savedSpeeds != nil && !slices.Equal(savedSpeeds, cfg.Speeds.KMH()):
 		return st, fmt.Errorf("the database was imported with -mode-speeds %s, not %s; drop the tables and import again",
-			*savedSpeeds, cfg.Speeds.String())
+			kmhString(savedSpeeds), cfg.Speeds.String())
 	}
 
 	if err := EnsureLowTables(ctx, conn, cfg.LowZooms); err != nil {
@@ -214,9 +214,9 @@ func Run(ctx context.Context, conn *pgx.Conn, in io.Reader, cfg Config) (Stats, 
 		return st, err
 	}
 
-	_, err = conn.Exec(ctx, `INSERT INTO dump_state (id, timestamp, mode_speeds) VALUES (true, $1, $2)
-		ON CONFLICT (id) DO UPDATE SET timestamp = EXCLUDED.timestamp, mode_speeds = EXCLUDED.mode_speeds`,
-		rd.DumpTime, cfg.Speeds.String())
+	_, err = conn.Exec(ctx, `INSERT INTO dump_state (timestamp, mode_speeds) VALUES ($1, $2)
+		ON CONFLICT (is_singleton) DO UPDATE SET timestamp = EXCLUDED.timestamp, mode_speeds = EXCLUDED.mode_speeds`,
+		rd.DumpTime, cfg.Speeds.KMH())
 	if err != nil {
 		return st, err
 	}
@@ -261,19 +261,28 @@ func LowZooms(ctx context.Context, conn *pgx.Conn) ([]int, error) {
 // LoadModeSpeeds returns the speeds of the import, from dump_state. No row
 // or no value: the defaults.
 func LoadModeSpeeds(ctx context.Context, conn *pgx.Conn) (ModeSpeeds, error) {
-	var s *string
-	err := conn.QueryRow(ctx, "SELECT mode_speeds FROM dump_state").Scan(&s)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && s == nil) {
+	var kmh []float64
+	err := conn.QueryRow(ctx, "SELECT mode_speeds FROM dump_state").Scan(&kmh)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && kmh == nil) {
 		return DefaultModeSpeeds(), nil
 	}
 	if err != nil {
 		return ModeSpeeds{}, err
 	}
-	return ParseModeSpeeds(*s)
+	return ModeSpeedsFromKMH(kmh)
+}
+
+// kmhString writes speeds like the -mode-speeds flag, "7,30,250".
+func kmhString(kmh []float64) string {
+	s := make([]string, len(kmh))
+	for i, v := range kmh {
+		s[i] = strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return strings.Join(s, ",")
 }
 
 // MinYear is the first partition. GPS times before it are not trusted
-// (see validTime), so no row gets an older year.
+// (see validTime), so no row has an older started_at.
 const MinYear = 2000
 
 // YearPartition is the name of the partition of table for one year.
@@ -282,9 +291,10 @@ func YearPartition(table string, year int) string {
 }
 
 // EnsureYears creates the partitions of trace_segments and of the
-// simplified copies for zooms, from year from to year to. A row with a
-// year without partition fails to insert, so import and update call this
-// up to the next year before writing.
+// simplified copies for zooms, from year from to year to. Each partition
+// has the rows with started_at in that year (UTC). A row with a started_at
+// without partition fails to insert, so import and update call this up to
+// the next year before writing.
 func EnsureYears(ctx context.Context, conn *pgx.Conn, zooms []int, from, to int) error {
 	tables := []string{"trace_segments"}
 	for _, z := range zooms {
@@ -293,7 +303,7 @@ func EnsureYears(ctx context.Context, conn *pgx.Conn, zooms []int, from, to int)
 	var sql strings.Builder
 	for y := from; y <= to; y++ {
 		for _, t := range tables {
-			fmt.Fprintf(&sql, "CREATE TABLE IF NOT EXISTS %s PARTITION OF %s FOR VALUES FROM (%d) TO (%d);\n",
+			fmt.Fprintf(&sql, "CREATE TABLE IF NOT EXISTS %s PARTITION OF %s FOR VALUES FROM ('%d-01-01 00:00:00+00') TO ('%d-01-01 00:00:00+00');\n",
 				YearPartition(t, y), t, y, y+1)
 		}
 	}
@@ -330,13 +340,13 @@ func EnsureLowTables(ctx context.Context, conn *pgx.Conn, zooms []int) error {
 		}
 		err := execMulti(ctx, conn.PgConn(), fmt.Sprintf(`
 			CREATE TABLE IF NOT EXISTS %[1]s (
-				gpx_id  bigint,
-				trackid int,
-				year    smallint NOT NULL,
-				mode    smallint NOT NULL,
-				geom    geometry(MultiLineString, 3857),
-				PRIMARY KEY (gpx_id, trackid, year, mode)
-			) PARTITION BY RANGE (year);
+				gpx_id     bigint,
+				trackid    int,
+				mode       smallint NOT NULL,
+				geom       geometry(MultiLineString, 3857),
+				started_at timestamptz NOT NULL, -- the first started_at of its lines
+				PRIMARY KEY (gpx_id, trackid, mode, started_at)
+			) PARTITION BY RANGE (started_at);
 			CREATE INDEX IF NOT EXISTS %[1]s_geom_idx ON %[1]s USING gist (geom)`, LowTable(z)))
 		if err != nil {
 			return err
@@ -497,11 +507,11 @@ func (b *batch) flush(ctx context.Context, conn *pgx.Conn, exp *Expire) error {
 	if err := copyIn("trace_tags (gpx_id, tag)", &b.tags); err != nil {
 		return err
 	}
-	if err := copyIn("trace_segments (gpx_id, trackid, segment, year, mode, geom, started_at, ended_at)", &b.segments); err != nil {
+	if err := copyIn("trace_segments (gpx_id, trackid, segment, mode, geom, started_at, ended_at)", &b.segments); err != nil {
 		return err
 	}
 	for z, buf := range b.low {
-		if err := copyIn(LowTable(z)+" (gpx_id, trackid, year, mode, geom)", buf); err != nil {
+		if err := copyIn(LowTable(z)+" (gpx_id, trackid, mode, geom, started_at)", buf); err != nil {
 			return err
 		}
 	}

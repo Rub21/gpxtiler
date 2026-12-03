@@ -138,7 +138,7 @@ func buildRows(t *Trace, cfg SplitConfig) *parsed {
 	for trackid, pts := range t.Segments {
 		lines, lowGroups := BuildTrack(pts, t.Uploaded, traceMode, cfg)
 		for i, l := range lines {
-			fmt.Fprintf(&seg, "%d\t%d\t%d\t%d\t%d\t%s\t%s\t%s\n", t.ID, trackid, i, l.Year, l.Mode,
+			fmt.Fprintf(&seg, "%d\t%d\t%d\t%d\t%s\t%s\t%s\n", t.ID, trackid, i, l.Mode,
 				hex.EncodeToString(EWKBLineStringZ(l.Points, l.Ele)), copyTime(l.Start), copyTime(l.End))
 			p.n++
 		}
@@ -147,9 +147,9 @@ func buildRows(t *Trace, cfg SplitConfig) *parsed {
 			if low[z] == nil {
 				low[z] = &bytes.Buffer{}
 			}
-			for key, parts := range groups {
-				fmt.Fprintf(low[z], "%d\t%d\t%d\t%d\t%s\n", t.ID, trackid, key.Year, key.Mode,
-					hex.EncodeToString(EWKBMultiLineString(parts)))
+			for key, g := range groups {
+				fmt.Fprintf(low[z], "%d\t%d\t%d\t%s\t%s\n", t.ID, trackid, key.Mode,
+					hex.EncodeToString(EWKBMultiLineString(g.Parts)), copyTime(g.Start))
 			}
 		}
 	}

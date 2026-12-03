@@ -27,8 +27,8 @@ func TestBuildRowsShortSegmentTakesTraceMode(t *testing.T) {
 	}
 	for i, row := range rows {
 		f := strings.Split(row, "\t")
-		if f[4] != "2" { // ModeBike
-			t.Errorf("segment %d mode = %s, want 2 (bike)", i, f[4])
+		if f[3] != "2" { // ModeBike
+			t.Errorf("segment %d mode = %s, want 2 (bike)", i, f[3])
 		}
 	}
 }
@@ -40,8 +40,8 @@ func TestBuildRowsNoModeWhenTraceHasNone(t *testing.T) {
 		pts[i].Lat += 1
 	}
 	p := buildRows(&Trace{ID: 8, Uploaded: uploaded, Segments: [][]Point{pts}}, SplitConfig{MaxPoints: 1000, Speeds: DefaultModeSpeeds()})
-	if f := strings.Split(string(p.segRows), "\t"); f[4] != "0" {
-		t.Errorf("mode = %s, want 0", f[4])
+	if f := strings.Split(string(p.segRows), "\t"); f[3] != "0" {
+		t.Errorf("mode = %s, want 0", f[3])
 	}
 }
 
@@ -63,7 +63,7 @@ func TestBuildRowsIgnoresNullIslandInTraceMode(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%d rows, want 1: the 0,0 segment is dropped", len(rows))
 	}
-	if f := strings.Split(rows[0], "\t"); f[4] != "0" {
-		t.Errorf("mode = %s, want 0 (unknown), not walk from the 0,0 points", f[4])
+	if f := strings.Split(rows[0], "\t"); f[3] != "0" {
+		t.Errorf("mode = %s, want 0 (unknown), not walk from the 0,0 points", f[3])
 	}
 }

@@ -147,8 +147,8 @@ func RunRSS(ctx context.Context, conn *pgx.Conn, f *Fetcher, cfg Config, rc RSSC
 		if done == last {
 			return nil
 		}
-		_, err := conn.Exec(ctx, `INSERT INTO rss_state (id, last_id) VALUES (true, $1)
-			ON CONFLICT (id) DO UPDATE SET last_id = EXCLUDED.last_id`, done)
+		_, err := conn.Exec(ctx, `INSERT INTO rss_state (last_id) VALUES ($1)
+			ON CONFLICT (is_singleton) DO UPDATE SET last_id = EXCLUDED.last_id`, done)
 		return err
 	}
 
@@ -184,7 +184,7 @@ func RunRSS(ctx context.Context, conn *pgx.Conn, f *Fetcher, cfg Config, rc RSSC
 		// gives them through the API, with a login. The next dump adds them.
 		// The original file has no upload time. The feed gives it for the
 		// last 20 traces; the others were uploaded after the dump, so now is
-		// close enough for the year.
+		// close enough for started_at.
 		uploaded, ok := fromFeed[id]
 		if !ok {
 			uploaded = time.Now()
@@ -237,7 +237,7 @@ func rssStart(ctx context.Context, conn *pgx.Conn, startID, rssMax int64) (int64
 		last = *max
 	}
 	// Keep it, so the next run goes on from here even if nothing is loaded now.
-	_, err = conn.Exec(ctx, "INSERT INTO rss_state (id, last_id) VALUES (true, $1)", last)
+	_, err = conn.Exec(ctx, "INSERT INTO rss_state (last_id) VALUES ($1)", last)
 	return last, err
 }
 

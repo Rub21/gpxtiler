@@ -151,13 +151,13 @@ func TestImportSync(t *testing.T) {
 	if n := count(t, conn, "SELECT count(*) FROM traces WHERE gpx_id = 2 AND name IS NULL"); n != 1 {
 		t.Errorf("trace 2 name should be NULL")
 	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 1 AND ST_NPoints(geom) = 4 AND ST_SRID(geom) = 3857 AND started_at IS NOT NULL"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 1 AND ST_NPoints(geom) = 4 AND ST_SRID(geom) = 3857 AND ended_at IS NOT NULL"); n != 1 {
 		t.Errorf("trace 1 segment is wrong")
 	}
 	// Trace 1: GPS time 2013-08-01, uploaded 2013-08-01 11:00. Three timed
 	// points 10 s apart, about 134 m each: 48 km/h, but only 2 timed edges,
 	// so unknown.
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments_y2013 WHERE gpx_id = 1 AND year = 2013 AND mode = 0"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments_y2013 WHERE gpx_id = 1 AND mode = 0"); n != 1 {
 		t.Errorf("trace 1 should be in the 2013 partition with mode unknown")
 	}
 	if n := count(t, conn, "SELECT count(*) FROM trace_segments_z8_y2013 WHERE gpx_id = 1 AND mode = 0"); n != 1 {
@@ -184,8 +184,8 @@ func TestImportSync(t *testing.T) {
 	}
 	// Trace 9 has no <osm:timestamp>: the dump time (2013-08-08) is the
 	// upload time. Its GPS time 2020 is after the upload, so it is not
-	// trusted: the upload year 2013.
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments_y2013 WHERE gpx_id = 9"); n != 1 {
+	// trusted: started_at is the upload time and there is no ended_at.
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments_y2013 WHERE gpx_id = 9 AND started_at = '2013-08-08T12:00:00Z' AND ended_at IS NULL"); n != 1 {
 		t.Errorf("trace 9 should be in the 2013 partition")
 	}
 	// Trace 10 has no times: the dump year.
@@ -301,9 +301,9 @@ func TestEnsureYears(t *testing.T) {
 	if err != nil || len(zooms) != 1 || zooms[0] != 8 {
 		t.Errorf("LowZooms = %v, %v", zooms, err)
 	}
-	// A row of 2019 goes to the 2019 partition.
-	_, err = conn.Exec(ctx, `INSERT INTO trace_segments (gpx_id, trackid, segment, year, mode, geom)
-		VALUES (1, 0, 0, 2019, 1, ST_SetSRID(ST_MakeLine(ST_MakePoint(0, 0, 0), ST_MakePoint(1, 1, 0)), 3857))`)
+	// A row of 2019 goes to the 2019 partition. The years are in UTC.
+	_, err = conn.Exec(ctx, `INSERT INTO trace_segments (gpx_id, trackid, segment, started_at, mode, geom)
+		VALUES (1, 0, 0, '2019-12-31T23:59:59Z', 1, ST_SetSRID(ST_MakeLine(ST_MakePoint(0, 0, 0), ST_MakePoint(1, 1, 0)), 3857))`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,8 +311,8 @@ func TestEnsureYears(t *testing.T) {
 		t.Errorf("rows in 2019 partition = %d", n)
 	}
 	// A year without a partition fails: import must create them first.
-	_, err = conn.Exec(ctx, `INSERT INTO trace_segments (gpx_id, trackid, segment, year, mode, geom)
-		VALUES (1, 0, 1, 2021, 1, ST_SetSRID(ST_MakeLine(ST_MakePoint(0, 0, 0), ST_MakePoint(1, 1, 0)), 3857))`)
+	_, err = conn.Exec(ctx, `INSERT INTO trace_segments (gpx_id, trackid, segment, started_at, mode, geom)
+		VALUES (1, 0, 1, '2021-01-01T00:00:00Z', 1, ST_SetSRID(ST_MakeLine(ST_MakePoint(0, 0, 0), ST_MakePoint(1, 1, 0)), 3857))`)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
 		t.Errorf("insert into a year without partition: got %v, want SQLSTATE 23514", err)
@@ -328,9 +328,17 @@ func TestImportSavesModeSpeeds(t *testing.T) {
 	if _, err := Run(ctx, conn, dump("2026-10-31T00:00:00Z", trk(100, "")), cfg); err != nil {
 		t.Fatal(err)
 	}
-	var got string
-	if err := conn.QueryRow(ctx, "SELECT mode_speeds FROM dump_state").Scan(&got); err != nil || got != "7,30,250" {
-		t.Fatalf("mode_speeds = %q, %v", got, err)
+	var got []float64
+	if err := conn.QueryRow(ctx, "SELECT mode_speeds FROM dump_state").Scan(&got); err != nil || !slices.Equal(got, []float64{7, 30, 250}) {
+		t.Fatalf("mode_speeds = %v, %v", got, err)
+	}
+	// Only three numbers fit in the column.
+	if _, err := conn.Exec(ctx, "UPDATE dump_state SET mode_speeds = '{7,30}'"); err == nil {
+		t.Error("mode_speeds with 2 values was accepted")
+	}
+	// The table can not have a second row.
+	if _, err := conn.Exec(ctx, "INSERT INTO dump_state (is_singleton, timestamp) VALUES (false, now())"); err == nil {
+		t.Error("a second row in dump_state was accepted")
 	}
 	ms, err := LoadModeSpeeds(ctx, conn)
 	if err != nil || ms != DefaultModeSpeeds() {
@@ -351,7 +359,7 @@ func TestLoadModeSpeedsDefault(t *testing.T) {
 	if ms, err := LoadModeSpeeds(ctx, conn); err != nil || ms != DefaultModeSpeeds() {
 		t.Errorf("no row: %v, %v", ms, err)
 	}
-	if _, err := conn.Exec(ctx, "INSERT INTO dump_state (id, timestamp) VALUES (true, now())"); err != nil {
+	if _, err := conn.Exec(ctx, "INSERT INTO dump_state (timestamp) VALUES (now())"); err != nil {
 		t.Fatal(err)
 	}
 	if ms, err := LoadModeSpeeds(ctx, conn); err != nil || ms != DefaultModeSpeeds() {

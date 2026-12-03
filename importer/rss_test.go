@@ -172,11 +172,11 @@ func TestRunRSS(t *testing.T) {
 	}
 	// 102 and 104 are in the feed: pubDate 2026-11-12.
 	// gpx11 (102) has GPS times in 2013, before the upload: year 2013.
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 102 AND year = 2013"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 102 AND extract(year FROM started_at) = 2013"); n != 1 {
 		t.Errorf("trace 102 should have year 2013")
 	}
 	// gpx10 (104) has no times: the upload year from the feed.
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 104 AND year = 2026"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 104 AND extract(year FROM started_at) = 2026"); n != 1 {
 		t.Errorf("trace 104 should have year 2026")
 	}
 	if n := count(t, conn, "SELECT last_id FROM rss_state"); n != 104 {
@@ -208,10 +208,10 @@ func TestRunRSSNotInFeed(t *testing.T) {
 	if _, err := RunRSS(ctx, conn, f, cfg, DefaultRSSConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 101 AND year = extract(year FROM now())"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 101 AND extract(year FROM started_at) = extract(year FROM now())"); n != 1 {
 		t.Errorf("trace 101 should have the current year")
 	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 104 AND year = 2026"); n != 1 {
+	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 104 AND extract(year FROM started_at) = 2026"); n != 1 {
 		t.Errorf("trace 104 should have year 2026 from the feed")
 	}
 }
@@ -312,7 +312,7 @@ func TestRunRSSUsesStoredSpeeds(t *testing.T) {
 	if _, err := Run(ctx, conn, dump("2026-10-31T00:00:00Z", trk(100, "")), cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, "UPDATE dump_state SET mode_speeds = '1,2,3'"); err != nil {
+	if _, err := conn.Exec(ctx, "UPDATE dump_state SET mode_speeds = '{1,2,3}'"); err != nil {
 		t.Fatal(err)
 	}
 	ms, err := LoadModeSpeeds(ctx, conn)
