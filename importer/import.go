@@ -47,7 +47,7 @@ func DefaultConfig() Config {
 		BatchSize:      1000,
 		MaxPoints:      1000,
 		MaxLength:      50000,
-		LowZooms:       []int{5, 8, 11},
+		LowZooms:       []int{5, 8, 11, 14},
 		LowMaxJump:     2000,
 		Speeds:         DefaultModeSpeeds(),
 		ExpireMinZoom:  0,

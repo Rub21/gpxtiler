@@ -4,9 +4,9 @@ gpxtiler loads the OpenStreetMap GPS traces into PostGIS, keeps them up to date 
 
 
 ```sh
-# once: load the GPX dump, with a simplified copy of the lines for zoom 5, 8 and 11
+# once: load the GPX dump, with a simplified copy of the lines for zoom 5, 8, 11 and 14
 # and the speeds (km/h) that split walk, bike, vehicle and plane; changing them needs a new import
-gpxtiler import -simplified-zooms 5,8,11 -mode-speeds 7,30,250 -expire-dir /data/expire gpx-latest.gpx.bz2
+gpxtiler import -simplified-zooms 5,8,11,14 -mode-speeds 7,30,250 -expire-dir /data/expire gpx-latest.gpx.bz2
 
 # every few minutes: new traces from the RSS feed of the website. The first run starts
 # after the highest id in the database; -start-id latest starts at the newest trace
@@ -32,7 +32,7 @@ gpxtiler render -expired -zooms 6-9 -expire-dir /data/expire -tile-dir /data/til
 
 ## How it works
 
-- `import` reads the GPX dump from [planet-dump-ng](https://github.com/zerebubuth/planet-dump-ng) (file, URL or `-` for stdin) and stores each trace as lines in PostGIS, plus a simplified copy per low zoom (`-simplified-zooms 5,8,11`), like Spyglass does. The dump needs `<osm:timestamp>` per trace (planet-dump-ng#38); without it the dump time is the upload time.
+- `import` reads the GPX dump from [planet-dump-ng](https://github.com/zerebubuth/planet-dump-ng) (file, URL or `-` for stdin) and stores each trace as lines in PostGIS, plus a simplified copy per low zoom (`-simplified-zooms 5,8,11,14`), like Spyglass does. The dump needs `<osm:timestamp>` per trace (planet-dump-ng#38); without it the dump time is the upload time.
 - `update -rss` reads the website RSS feed and downloads the new traces, like [gpx-updater](https://github.com/openstreetmap/gpx-updater) does today. The upload time comes from the feed; a trace that is no longer in the feed gets the download time, which is close enough for `started_at`.
 - `update -ids` reads the daily list of identifiable trace ids (openstreetmap/chef#881), deletes the traces that are not in it and downloads the missing ones.
 - `serve` draws the tiles from PostGIS. The drawing is a port of [datamaps](https://github.com/ericfischer/datamaps), so the tiles look like gps-tile.openstreetmap.org: colors by direction, GPS jumps dimmed. `/` is a small map to look at them. `/traces/{id}` gives the lines of one trace as GeoJSON, one line per `<trkseg>` and every point of the GPX file. `modes` has the transport mode of each line. It answers 413 for a trace with more than `-trace-max-points` points (100000); `-trace-max-points 0` turns it off.
@@ -40,7 +40,7 @@ gpxtiler render -expired -zooms 6-9 -expire-dir /data/expire -tile-dir /data/til
 
 ## Four ideas to know
 
-**1. The lines are stored four times, with less detail each time.** `import -simplified-zooms 5,8,11` keeps the full lines in `trace_segments` and a simplified copy for zoom 11, 8 and 5 (`trace_segments_z11`, `_z8`, `_z5`); `update` fills the same copies: at zoom 5 a trace of 10,000 points is 20 pixels long, so the copy keeps about 20 points. A tile is always drawn from the copy closest to its zoom, so the low zooms do not read millions of points.
+**1. The lines are stored five times, with less detail each time.** `import -simplified-zooms 5,8,11,14` keeps the full lines in `trace_segments` and a simplified copy for zoom 14, 11, 8 and 5 (`trace_segments_z14`, `_z11`, `_z8`, `_z5`); `update` fills the same copies: at zoom 5 a trace of 10,000 points is 20 pixels long, so the copy keeps about 20 points. A tile is always drawn from the copy closest to its zoom, so the low zooms do not read millions of points.
 
 **2. A tile is drawn once and kept on disk.** `serve` reads a tile from `-tile-dir`; when it is not there, it draws it and keeps it there if the zoom is 14 or less. Above that a tile is small and fast, so it is drawn on every request. A tile of zoom 0 to 9 covers a big area and is slow to draw, so `render -zooms 0-9` draws all of them in advance; without it, the first request of each one is slow.
 
