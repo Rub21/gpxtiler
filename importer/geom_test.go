@@ -222,9 +222,10 @@ func TestWKBRoundTrip(t *testing.T) {
 	}
 }
 
-// The simplified parts are grouped by year and mode: a walk in 2019 and a
-// drive in 2020 are two <trkseg>, so two calls, and give two rows for zoom 8.
-func TestBuildTrackGroupsLowByYearAndMode(t *testing.T) {
+// The simplified parts are grouped by day and mode: a walk on a day and a
+// drive on the next day are two <trkseg>, so two calls, and give two rows
+// for zoom 8.
+func TestBuildTrackGroupsLowByDayAndMode(t *testing.T) {
 	up := time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC)
 	cfg := SplitConfig{MaxPoints: 1000, MaxLength: 1e9, LowZooms: []int{8}, LowMaxJump: 2000, Speeds: DefaultModeSpeeds()}
 	walk := pathAt(10, 1.39, time.Second, time.Date(2019, 12, 31, 23, 0, 0, 0, time.UTC))
@@ -243,14 +244,14 @@ func TestBuildTrackGroupsLowByYearAndMode(t *testing.T) {
 	if len(dl) != 1 || !dl[0].Start.Equal(drive[0].Time) || dl[0].Mode != ModeVehicle {
 		t.Errorf("drive lines = %+v, want one 2020 vehicle", dl)
 	}
-	if partsOf(wlow[8], LowKey{2019, ModeWalk}) != 1 || len(wlow[8]) != 1 {
+	if partsOf(wlow[8], LowKey{20191231, ModeWalk}) != 1 || len(wlow[8]) != 1 {
 		t.Errorf("walk low = %v", wlow[8])
 	}
 	// The row of the copy starts with its first line.
-	if g := wlow[8][LowKey{2019, ModeWalk}]; g != nil && !g.Start.Equal(walk[0].Time) {
+	if g := wlow[8][LowKey{20191231, ModeWalk}]; g != nil && !g.Start.Equal(walk[0].Time) {
 		t.Errorf("walk low starts at %s, want %s", g.Start, walk[0].Time)
 	}
-	if partsOf(dlow[8], LowKey{2020, ModeVehicle}) != 1 || len(dlow[8]) != 1 {
+	if partsOf(dlow[8], LowKey{20200101, ModeVehicle}) != 1 || len(dlow[8]) != 1 {
 		t.Errorf("drive low = %v", dlow[8])
 	}
 }
@@ -288,6 +289,22 @@ func TestBuildTrackOneModePerPiece(t *testing.T) {
 	}
 }
 
+// A recording that goes over midnight gives one row per day in the copies.
+func TestBuildTrackSplitsLowByDay(t *testing.T) {
+	up := time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC)
+	pts := pathAt(20, 1.39, time.Second, time.Date(2020, 3, 3, 23, 59, 50, 0, time.UTC))
+	for i := range pts {
+		pts[i].Lat += 1
+	}
+	_, lows := BuildTrack(pts, up, ModeUnknown, SplitConfig{MaxPoints: 1000, MaxLength: 1e9, LowZooms: []int{8}, LowMaxJump: 2000, Speeds: DefaultModeSpeeds()})
+	if len(lows[8]) != 2 || partsOf(lows[8], LowKey{20200303, ModeWalk}) != 1 || partsOf(lows[8], LowKey{20200304, ModeWalk}) != 1 {
+		t.Fatalf("low = %v, want one row for March 3 and one for March 4", lows[8])
+	}
+	if g := lows[8][LowKey{20200304, ModeWalk}]; !g.Start.Equal(pts[10].Time) {
+		t.Errorf("March 4 starts at %s, want %s", g.Start, pts[10].Time)
+	}
+}
+
 // A piece with fewer than 3 timed edges takes the fallback mode.
 func TestBuildTrackFallbackMode(t *testing.T) {
 	pts := pathAt(3, 5, time.Second, time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC))
@@ -298,7 +315,7 @@ func TestBuildTrackFallbackMode(t *testing.T) {
 	if len(lines) != 1 || lines[0].Mode != ModeBike {
 		t.Fatalf("lines = %+v, want bike", lines)
 	}
-	if partsOf(lows[8], LowKey{2020, ModeBike}) != 1 {
+	if partsOf(lows[8], LowKey{20200501, ModeBike}) != 1 {
 		t.Errorf("low = %v", lows[8])
 	}
 }
@@ -324,7 +341,7 @@ func TestBuildTrackNoTimes(t *testing.T) {
 	if len(lines) != 1 || !lines[0].Start.Equal(up) || !lines[0].End.IsZero() || lines[0].Mode != ModeUnknown {
 		t.Fatalf("lines = %+v", lines)
 	}
-	if partsOf(lows[8], LowKey{2020, ModeUnknown}) != 1 {
+	if partsOf(lows[8], LowKey{20200601, ModeUnknown}) != 1 {
 		t.Errorf("low = %v", lows[8])
 	}
 }
