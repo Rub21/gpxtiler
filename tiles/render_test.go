@@ -88,14 +88,17 @@ func TestRender(t *testing.T) {
 	if err := r.LoadLowZooms(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.LowZooms, []int{5, 8, 11}) {
+	if !slices.Equal(r.LowZooms, []int{5, 8, 11, 14}) {
 		t.Fatalf("low zooms = %v", r.LowZooms)
 	}
 	if tb, low := r.table(3); tb != "trace_segments_z5" || !low {
 		t.Errorf("z3 reads %s", tb)
 	}
-	if tb, low := r.table(12); tb != "trace_segments" || low {
+	if tb, low := r.table(12); tb != "trace_segments_z14" || !low {
 		t.Errorf("z12 reads %s", tb)
+	}
+	if tb, low := r.table(15); tb != "trace_segments" || low {
+		t.Errorf("z15 reads %s", tb)
 	}
 
 	data, err := r.Render(ctx, 16, z16x, z16y)

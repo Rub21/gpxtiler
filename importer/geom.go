@@ -31,10 +31,16 @@ type Line struct {
 }
 
 // LowKey groups the parts of a simplified copy: one row of
-// trace_segments_z<N> per trace, trackid, year of started_at and mode.
+// trace_segments_z<N> per trace, trackid, day of started_at and mode.
 type LowKey struct {
-	Year int // of the start time of the part, in UTC: its partition
+	Day  int // of the start time of the part, in UTC, as 20240131
 	Mode Mode
+}
+
+// dayOf returns the UTC day of t as a number, 20240131.
+func dayOf(t time.Time) int {
+	y, m, d := t.UTC().Date()
+	return y*10000 + int(m)*100 + d
 }
 
 // LowGroup is one row of trace_segments_z<N>.
@@ -61,7 +67,7 @@ func LowTolerance(z int) float64 {
 // BuildTrack turns the points of one <trkseg> into:
 //   - lines: the rows for trace_segments
 //   - low: per low zoom, the parts of the simplified MultiLineStrings for
-//     trace_segments_z<zoom>, grouped by year and mode
+//     trace_segments_z<zoom>, grouped by day and mode
 //
 // uploaded is when the trace was uploaded: the start time of a line is its
 // first GPS time when that time is possible, else the upload time (see
@@ -74,7 +80,8 @@ func LowTolerance(z int) float64 {
 // Pieces with less than 2 points are dropped.
 //
 // For low, the piece is also cut at GPS jumps (edges longer than
-// LowMaxJump), so a jump never shows at low zooms. The lines keep the jumps:
+// LowMaxJump), so a jump never shows at low zooms, and where the day
+// changes, so every row has the lines of one day. The lines keep the jumps:
 // serve draws them dimmer, like the current tiles.
 func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig) (lines []Line, low map[int]map[LowKey]*LowGroup) {
 	low = map[int]map[LowKey]*LowGroup{}
@@ -87,24 +94,26 @@ func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig)
 			mode = fallback
 		}
 		lines = append(lines, chunk(piece, uploaded, mode, cfg.MaxPoints, cfg.MaxLength)...)
-		for _, part := range splitJumps(piece, cfg.LowMaxJump) {
-			start, _ := TimesOf(part, uploaded)
-			key := LowKey{Year: start.UTC().Year(), Mode: mode}
-			xy := project(part)
-			for _, z := range cfg.LowZooms {
-				if s := Simplify(xy, LowTolerance(z)); len(s) >= 2 {
-					if low[z] == nil {
-						low[z] = map[LowKey]*LowGroup{}
+		for _, jump := range splitJumps(piece, cfg.LowMaxJump) {
+			for _, part := range splitDays(jump, uploaded) {
+				start, _ := TimesOf(part, uploaded)
+				key := LowKey{Day: dayOf(start), Mode: mode}
+				xy := project(part)
+				for _, z := range cfg.LowZooms {
+					if s := Simplify(xy, LowTolerance(z)); len(s) >= 2 {
+						if low[z] == nil {
+							low[z] = map[LowKey]*LowGroup{}
+						}
+						g := low[z][key]
+						if g == nil {
+							g = &LowGroup{Start: start}
+							low[z][key] = g
+						}
+						if start.Before(g.Start) {
+							g.Start = start
+						}
+						g.Parts = append(g.Parts, s)
 					}
-					g := low[z][key]
-					if g == nil {
-						g = &LowGroup{Start: start}
-						low[z][key] = g
-					}
-					if start.Before(g.Start) {
-						g.Start = start
-					}
-					g.Parts = append(g.Parts, s)
 				}
 			}
 		}
@@ -179,6 +188,39 @@ func splitJumps(pts []Point, maxJump float64) [][]Point {
 			}
 			start = i
 		}
+	}
+	if len(pts)-start >= 2 {
+		out = append(out, pts[start:])
+	}
+	return out
+}
+
+// splitDays cuts the points where the UTC day of the GPS time changes. The
+// edge over midnight is dropped. Points without a time stay with the points
+// before them. When the first time is not valid the times are not trusted
+// (see TimesOf) and the points are not cut.
+func splitDays(pts []Point, uploaded time.Time) [][]Point {
+	day := 0
+	start := 0
+	var out [][]Point
+	for i, p := range pts {
+		if p.Time.IsZero() {
+			continue
+		}
+		if !validTime(p.Time, uploaded) {
+			if day == 0 {
+				return [][]Point{pts}
+			}
+			continue
+		}
+		d := dayOf(p.Time)
+		if day != 0 && d != day {
+			if i-start >= 2 {
+				out = append(out, pts[start:i])
+			}
+			start = i
+		}
+		day = d
 	}
 	if len(pts)-start >= 2 {
 		out = append(out, pts[start:])
