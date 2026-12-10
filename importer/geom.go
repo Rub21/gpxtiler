@@ -30,8 +30,9 @@ type Line struct {
 	Mode       Mode      // the mode of its <trkseg>
 }
 
-// LowKey groups the parts of a simplified copy: one row of
-// trace_segments_z<N> per trace, trackid, day of started_at and mode.
+// LowKey groups the parts of a simplified copy by trace, trackid, day of
+// started_at and mode. A group is one row of trace_segments_z<N>, or
+// several when it covers a big area (see cutLow).
 type LowKey struct {
 	Day  int // of the start time of the part, in UTC, as 20240131
 	Mode Mode
@@ -43,7 +44,7 @@ func dayOf(t time.Time) int {
 	return y*10000 + int(m)*100 + d
 }
 
-// LowGroup is one row of trace_segments_z<N>.
+// LowGroup has the parts of one LowKey.
 type LowGroup struct {
 	Start time.Time // started_at: the first start time of its parts
 	Parts [][]XY
@@ -55,7 +56,10 @@ type SplitConfig struct {
 	MaxLength  float64 // or after this many meters
 	LowZooms   []int   // one simplified copy per zoom, for trace_segments_z<N>
 	LowMaxJump float64 // the simplified copies are cut at edges longer than this, in meters (0: never)
-	Speeds     ModeSpeeds
+	// A row of a simplified copy is at most this many tiles of its zoom
+	// wide or high (0: no limit). See cutLow.
+	LowMaxTiles float64
+	Speeds      ModeSpeeds
 }
 
 // LowTolerance is the size of one pixel at zoom z, for 256 px tiles: the
@@ -120,6 +124,86 @@ func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig)
 	}
 	return lines, low
 }
+
+// cutLow puts the parts of one LowGroup into rows that are at most limit
+// meters wide or high and have at most maxPoints points. A part that is
+// bigger is cut first, and the point of the cut is repeated in the next
+// piece, so no edge is lost. One edge longer than limit stays whole.
+//
+// Without this a long trip is one row with a huge bounding box: the spatial
+// index gives that row to every tile inside the box, also the tiles the
+// line does not touch, and each of them reads all its points.
+//
+// limit 0 gives one row with all the parts.
+func cutLow(parts [][]XY, limit float64, maxPoints int) [][][]XY {
+	if limit <= 0 {
+		return [][][]XY{parts}
+	}
+	if maxPoints < 2 {
+		maxPoints = 2
+	}
+	var pieces [][]XY
+	for _, pts := range parts {
+		start := 0
+		b := newBox(pts[0])
+		for i := 1; i < len(pts); i++ {
+			if i-start >= 2 && b.with(pts[i]).side() > limit {
+				pieces = append(pieces, pts[start:i])
+				start = i - 1
+				b = newBox(pts[start])
+			}
+			b = b.with(pts[i])
+			if i-start+1 >= maxPoints && i < len(pts)-1 {
+				pieces = append(pieces, pts[start:i+1])
+				start = i
+				b = newBox(pts[start])
+			}
+		}
+		pieces = append(pieces, pts[start:])
+	}
+	// Small pieces that are close go in the same row.
+	var rows [][][]XY
+	var row [][]XY
+	var rb box
+	n := 0
+	for _, p := range pieces {
+		pb := newBox(p[0])
+		for _, xy := range p[1:] {
+			pb = pb.with(xy)
+		}
+		if len(row) > 0 && (rb.union(pb).side() > limit || n+len(p) > maxPoints) {
+			rows = append(rows, row)
+			row, n = nil, 0
+		}
+		if len(row) == 0 {
+			rb = pb
+		} else {
+			rb = rb.union(pb)
+		}
+		row = append(row, p)
+		n += len(p)
+	}
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// box is a bounding box in Web Mercator.
+type box struct{ minX, minY, maxX, maxY float64 }
+
+func newBox(p XY) box { return box{p[0], p[1], p[0], p[1]} }
+
+func (b box) with(p XY) box {
+	return box{math.Min(b.minX, p[0]), math.Min(b.minY, p[1]), math.Max(b.maxX, p[0]), math.Max(b.maxY, p[1])}
+}
+
+func (b box) union(o box) box {
+	return box{math.Min(b.minX, o.minX), math.Min(b.minY, o.minY), math.Max(b.maxX, o.maxX), math.Max(b.maxY, o.maxY)}
+}
+
+// side is the longest side of the box.
+func (b box) side() float64 { return math.Max(b.maxX-b.minX, b.maxY-b.minY) }
 
 // validPoint drops points that are not on the map. GPS without a fix writes
 // 0,0 ("null island"): the line would jump there from anywhere.

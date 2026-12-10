@@ -147,9 +147,13 @@ func buildRows(t *Trace, cfg SplitConfig) *parsed {
 			if low[z] == nil {
 				low[z] = &bytes.Buffer{}
 			}
+			// A row is at most LowMaxTiles tiles of zoom z wide or high.
+			limit := cfg.LowMaxTiles * 256 * LowTolerance(z)
 			for key, g := range groups {
-				fmt.Fprintf(low[z], "%d\t%d\t%d\t%s\t%s\n", t.ID, trackid, key.Mode,
-					hex.EncodeToString(EWKBMultiLineString(g.Parts)), copyTime(g.Start))
+				for piece, parts := range cutLow(g.Parts, limit, cfg.MaxPoints) {
+					fmt.Fprintf(low[z], "%d\t%d\t%d\t%d\t%s\t%s\n", t.ID, trackid, key.Mode, piece,
+						hex.EncodeToString(EWKBMultiLineString(parts)), copyTime(g.Start))
+				}
 			}
 		}
 	}

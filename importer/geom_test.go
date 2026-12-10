@@ -355,3 +355,55 @@ func TestParseWKBLineStringZ(t *testing.T) {
 		t.Errorf("a 2D line should not be read as a line with Z")
 	}
 }
+
+// A long line of a copy is cut in rows of at most limit meters, and the
+// point of the cut is in both rows, so no edge is lost.
+func TestCutLow(t *testing.T) {
+	var line []XY
+	for i := 0; i <= 100; i++ {
+		line = append(line, XY{float64(i) * 100, 0}) // 10 km, a point every 100 m
+	}
+	rows := cutLow([][]XY{line}, 1000, 1000)
+	if len(rows) != 10 {
+		t.Fatalf("rows = %d, want 10", len(rows))
+	}
+	edges := 0
+	var last XY
+	for i, row := range rows {
+		if len(row) != 1 {
+			t.Fatalf("row %d has %d parts", i, len(row))
+		}
+		p := row[0]
+		if w := p[len(p)-1][0] - p[0][0]; w > 1000 {
+			t.Errorf("row %d is %v m wide", i, w)
+		}
+		if i > 0 && p[0] != last {
+			t.Errorf("row %d starts at %v, the row before ends at %v", i, p[0], last)
+		}
+		last = p[len(p)-1]
+		edges += len(p) - 1
+	}
+	if edges != 100 {
+		t.Errorf("edges = %d, want 100", edges)
+	}
+
+	// Two small parts that are close stay in one row; a far one gets its own.
+	a := []XY{{0, 0}, {100, 0}}
+	b := []XY{{200, 0}, {300, 0}}
+	far := []XY{{50000, 0}, {50100, 0}}
+	if rows := cutLow([][]XY{a, b, far}, 1000, 1000); len(rows) != 2 || len(rows[0]) != 2 || len(rows[1]) != 1 {
+		t.Errorf("rows = %v, want [a b] and [far]", rows)
+	}
+	// One edge longer than the limit stays whole.
+	if rows := cutLow([][]XY{{{0, 0}, {5000, 0}, {5100, 0}}}, 1000, 1000); len(rows) != 2 || len(rows[0][0]) != 2 {
+		t.Errorf("long edge: rows = %v", rows)
+	}
+	// The points limit.
+	if rows := cutLow([][]XY{line}, 1e9, 11); len(rows) != 10 {
+		t.Errorf("max points: rows = %d, want 10", len(rows))
+	}
+	// No limit: one row with all the parts.
+	if rows := cutLow([][]XY{a, far}, 0, 1000); len(rows) != 1 || len(rows[0]) != 2 {
+		t.Errorf("no limit: rows = %v", rows)
+	}
+}

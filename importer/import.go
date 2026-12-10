@@ -32,6 +32,7 @@ type Config struct {
 	MaxLength      float64    // or after this many meters
 	LowZooms       []int      // simplified copies trace_segments_z<N>, one per zoom, for the low zoom tiles
 	LowMaxJump     float64    // the simplified copies are cut at edges longer than this many meters
+	LowMaxTiles    float64    // a row of a simplified copy is at most this many tiles of its zoom wide or high
 	Speeds         ModeSpeeds // upper speeds of walk, bike and vehicle; update reads them from dump_state
 	ExpireDir      string     // "" disables expire files
 	ExpireMinZoom  int        // expire files have the tiles from ExpireMinZoom to ExpireMaxZoom
@@ -49,6 +50,7 @@ func DefaultConfig() Config {
 		MaxLength:      50000,
 		LowZooms:       []int{5, 8, 11, 13},
 		LowMaxJump:     2000,
+		LowMaxTiles:    4,
 		Speeds:         DefaultModeSpeeds(),
 		ExpireMinZoom:  0,
 		ExpireMaxZoom:  14,
@@ -240,7 +242,7 @@ func loadIDs(ctx context.Context, conn *pgx.Conn) (map[int64]bool, error) {
 }
 
 func (c Config) split() SplitConfig {
-	return SplitConfig{MaxPoints: c.MaxPoints, MaxLength: c.MaxLength, LowZooms: c.LowZooms, LowMaxJump: c.LowMaxJump, Speeds: c.Speeds}
+	return SplitConfig{MaxPoints: c.MaxPoints, MaxLength: c.MaxLength, LowZooms: c.LowZooms, LowMaxJump: c.LowMaxJump, LowMaxTiles: c.LowMaxTiles, Speeds: c.Speeds}
 }
 
 // LowTable is the name of the simplified copy for a low zoom.
@@ -343,9 +345,10 @@ func EnsureLowTables(ctx context.Context, conn *pgx.Conn, zooms []int) error {
 				gpx_id     bigint,
 				trackid    int,
 				mode       smallint NOT NULL,
+				piece      int NOT NULL, -- the lines of a day are cut in rows of a few tiles
 				geom       geometry(MultiLineString, 3857),
-				started_at timestamptz NOT NULL, -- the first started_at of its lines
-				PRIMARY KEY (gpx_id, trackid, mode, started_at)
+				started_at timestamptz NOT NULL, -- the first started_at of the lines of its day
+				PRIMARY KEY (gpx_id, trackid, mode, piece, started_at)
 			) PARTITION BY RANGE (started_at);
 			CREATE INDEX IF NOT EXISTS %[1]s_geom_idx ON %[1]s USING gist (geom)`, LowTable(z)))
 		if err != nil {
@@ -511,7 +514,7 @@ func (b *batch) flush(ctx context.Context, conn *pgx.Conn, exp *Expire) error {
 		return err
 	}
 	for z, buf := range b.low {
-		if err := copyIn(LowTable(z)+" (gpx_id, trackid, mode, geom, started_at)", buf); err != nil {
+		if err := copyIn(LowTable(z)+" (gpx_id, trackid, mode, piece, geom, started_at)", buf); err != nil {
 			return err
 		}
 	}

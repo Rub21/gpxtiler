@@ -209,11 +209,12 @@ func TestImportSync(t *testing.T) {
 	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 10"); n != 2 {
 		t.Errorf("trace 10 should be cut at the date line, got %d lines", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments_z8 WHERE gpx_id = 10 AND ST_NumGeometries(geom) = 2"); n != 1 {
-		t.Errorf("trace 10 low should have 2 parts")
-	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments_z5 WHERE gpx_id = 10 AND ST_NumGeometries(geom) = 2"); n != 1 {
-		t.Errorf("trace 10 low should have 2 parts")
+	// The two sides of the date line are far apart: a row each in the copies,
+	// so no row has a bounding box as wide as the world.
+	for _, tb := range []string{"trace_segments_z8", "trace_segments_z5"} {
+		if n := count(t, conn, "SELECT count(*) FROM "+tb+" WHERE gpx_id = 10 AND ST_NumGeometries(geom) = 1 AND ST_XMax(geom) - ST_XMin(geom) < 1000"); n != 2 {
+			t.Errorf("trace 10 should have 2 rows in %s, got %d", tb, n)
+		}
 	}
 	if st.ExpireFile == "" || st.ExpireTiles == 0 {
 		t.Fatalf("no expire file: %+v", st)

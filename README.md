@@ -71,7 +71,9 @@ A tile is drawn from the copy of its zoom, or the next one above, so the low zoo
 
 The vector tiles read the same tables at the same zooms.
 
-A row of a copy has the lines of one `<trkseg>` on one day (UTC). This way `started_at` gives the same day in the copies and in `trace_segments`.
+A row of a copy has lines of one `<trkseg>` on one day (UTC). This way `started_at` gives the same day in the copies and in `trace_segments`.
+
+A long trip is cut in several rows: a row is at most 4 tiles of the zoom of its copy wide or high (`-low-max-tiles`), or 1000 points. So a tile only reads the lines near it, not the whole trip.
 
 ### Start time and transport mode
 
