@@ -155,8 +155,8 @@ func quantizeImage(img image.Image, n int) *image.Paletted {
 func (r *Renderer) Draw(ctx context.Context, z, x, y int) (*Canvas, error) {
 	// Rows touching the tile, with one pixel of margin. Lines are not
 	// clipped or simplified in SQL: that would change the length of the
-	// edges and so their brightness. Import already cuts lines every 1000
-	// points or 50 km, so the rows are small.
+	// edges and so their brightness. Import already cuts lines every 500
+	// points or 50 km and at GPS jumps over 10 km, so the rows are small.
 	table, low := r.table(z)
 	// trace_segments has the altitude in Z: the tile does not use it.
 	sql := "SELECT ST_AsBinary(ST_Force2D(geom)) FROM " + table + " WHERE geom && ST_TileEnvelope($1, $2, $3, margin => 1.0 / 256)"

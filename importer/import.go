@@ -30,6 +30,7 @@ type Config struct {
 	BatchSize      int        // traces per transaction
 	MaxPoints      int        // cut lines after this many points
 	MaxLength      float64    // or after this many meters
+	MaxJump        float64    // an edge longer than this many meters starts a new line
 	LowZooms       []int      // simplified copies trace_segments_z<N>, one per zoom, for the low zoom tiles
 	LowMaxJump     float64    // the simplified copies are cut at edges longer than this many meters
 	LowMaxTiles    float64    // a row of a simplified copy is at most this many tiles of its zoom wide or high
@@ -46,8 +47,9 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		BatchSize:      1000,
-		MaxPoints:      1000,
+		MaxPoints:      500,
 		MaxLength:      50000,
+		MaxJump:        10000,
 		LowZooms:       []int{5, 8, 11, 13},
 		LowMaxJump:     2000,
 		LowMaxTiles:    4,
@@ -242,7 +244,7 @@ func loadIDs(ctx context.Context, conn *pgx.Conn) (map[int64]bool, error) {
 }
 
 func (c Config) split() SplitConfig {
-	return SplitConfig{MaxPoints: c.MaxPoints, MaxLength: c.MaxLength, LowZooms: c.LowZooms, LowMaxJump: c.LowMaxJump, LowMaxTiles: c.LowMaxTiles, Speeds: c.Speeds}
+	return SplitConfig{MaxPoints: c.MaxPoints, MaxLength: c.MaxLength, MaxJump: c.MaxJump, LowZooms: c.LowZooms, LowMaxJump: c.LowMaxJump, LowMaxTiles: c.LowMaxTiles, Speeds: c.Speeds}
 }
 
 // LowTable is the name of the simplified copy for a low zoom.

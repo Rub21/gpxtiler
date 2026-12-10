@@ -181,11 +181,11 @@ func (s *Server) trace(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "database error", http.StatusServiceUnavailable)
 		return
 	}
-	// Import cuts a <trkseg> in several rows (every 1000 points or 50 km),
+	// Import cuts a <trkseg> in several rows (every 500 points or 50 km),
 	// and the next row starts at the last point of the one before. Here the
 	// rows are joined again, so the answer has one line per <trkseg>, like
 	// the GPX file. A row that does not start where the one before ends is
-	// a new line: the <trkseg> was cut at ±180°.
+	// a new line: the <trkseg> was cut at ±180° or at a GPS jump.
 	//
 	// modes has the transport mode of each line, in the same order. Import
 	// gives one mode to all the rows it cuts from a line.

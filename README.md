@@ -73,7 +73,19 @@ The vector tiles read the same tables at the same zooms.
 
 A row of a copy has lines of one `<trkseg>` on one day (UTC). This way `started_at` gives the same day in the copies and in `trace_segments`.
 
-A long trip is cut in several rows: a row is at most 4 tiles of the zoom of its copy wide or high (`-low-max-tiles`), or 1000 points. So a tile only reads the lines near it, not the whole trip.
+A long trip is cut in several rows: a row is at most 4 tiles of the zoom of its copy wide or high (`-low-max-tiles`), or 500 points. So a tile only reads the lines near it, not the whole trip.
+
+### How a trace is cut into lines
+
+A `<trkseg>` is cut into rows of `trace_segments` with the limits that the website uses for its line strings:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-max-points` | 500 | points in one line |
+| `-max-length` | 50000 | meters in one line |
+| `-max-jump` | 10000 | a jump between two points longer than this starts a new line |
+
+So a line is never a long straight jump, and a tile does not read lines that are far from it.
 
 ### Start time and transport mode
 

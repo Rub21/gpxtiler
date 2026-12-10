@@ -121,6 +121,25 @@ func TestBuildTrackCutsLowAtJumps(t *testing.T) {
 	}
 }
 
+// A jump longer than MaxJump starts a new line; a shorter one stays.
+func TestBuildTrackCutsAtJumps(t *testing.T) {
+	pts := []Point{
+		{Lon: 9.00, Lat: 47}, {Lon: 9.01, Lat: 47}, {Lon: 9.02, Lat: 47},
+		{Lon: 9.06, Lat: 47}, // about 3 km away: stays
+		{Lon: 9.07, Lat: 47},
+		{Lon: 9.50, Lat: 47}, // about 33 km away: new line
+		{Lon: 9.51, Lat: 47}, {Lon: 9.52, Lat: 47},
+		{Lon: 10.5, Lat: 47}, // one point alone after a jump: dropped
+	}
+	lines, _ := BuildTrack(pts, testUploaded, ModeUnknown, SplitConfig{MaxPoints: 1000, MaxLength: 1e9, MaxJump: 10000})
+	if len(lines) != 2 || len(lines[0].Points) != 5 || len(lines[1].Points) != 3 {
+		t.Fatalf("lines = %d, want 2 with 5 and 3 points", len(lines))
+	}
+	if lines[1].Points[0] != ToMercator(9.50, 47) {
+		t.Errorf("the second line starts at %v, want the point after the jump", lines[1].Points[0])
+	}
+}
+
 func TestBuildTrackDropsShortPieces(t *testing.T) {
 	lines, low := BuildTrack([]Point{{Lon: 1, Lat: 1}}, testUploaded, ModeUnknown, SplitConfig{MaxPoints: 1000, LowZooms: []int{8}})
 	if len(lines) != 0 || len(low[8]) != 0 {

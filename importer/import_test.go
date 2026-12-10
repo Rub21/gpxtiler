@@ -253,7 +253,7 @@ func TestImportKeepsNewerTraces(t *testing.T) {
 	conn := testConn(t)
 	ctx := context.Background()
 	cfg := testConfig(t.TempDir())
-	body := ` <trk><osm:id>%d</osm:id><trkseg><trkpt lat="47.1" lon="9.5"/><trkpt lat="47.2" lon="9.6"/></trkseg></trk>
+	body := ` <trk><osm:id>%d</osm:id><trkseg><trkpt lat="47.1" lon="9.5"/><trkpt lat="47.15" lon="9.55"/></trkseg></trk>
 `
 	first := ""
 	for _, id := range []int{1, 2, 3, 50} { // 50 came from the RSS

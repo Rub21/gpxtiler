@@ -70,6 +70,7 @@ func commonFlags(fs *flag.FlagSet, cfg *importer.Config) *string {
 	fs.IntVar(&cfg.BatchSize, "batch", cfg.BatchSize, "traces per transaction")
 	fs.IntVar(&cfg.MaxPoints, "max-points", cfg.MaxPoints, "cut lines after this many points")
 	fs.Float64Var(&cfg.MaxLength, "max-length", cfg.MaxLength, "cut lines after this many meters")
+	fs.Float64Var(&cfg.MaxJump, "max-jump", cfg.MaxJump, "start a new line at GPS jumps longer than this many meters, 0 to keep them")
 	fs.Float64Var(&cfg.LowMaxJump, "low-max-jump", cfg.LowMaxJump, "cut the simplified copies at GPS jumps longer than this many meters, 0 to keep them")
 	fs.Float64Var(&cfg.LowMaxTiles, "low-max-tiles", cfg.LowMaxTiles, "a row of a simplified copy is at most this many tiles of its zoom wide or high, 0 for no limit")
 	fs.StringVar(&cfg.ExpireDir, "expire-dir", envOr("GPXTILER_EXPIRE_DIR", ""), "folder for the expire files, or several separated by commas (one per reader), empty to disable (env GPXTILER_EXPIRE_DIR)")

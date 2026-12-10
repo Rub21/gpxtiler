@@ -54,6 +54,7 @@ type LowGroup struct {
 type SplitConfig struct {
 	MaxPoints  int     // cut after this many points
 	MaxLength  float64 // or after this many meters
+	MaxJump    float64 // an edge longer than this many meters starts a new line (0: never)
 	LowZooms   []int   // one simplified copy per zoom, for trace_segments_z<N>
 	LowMaxJump float64 // the simplified copies are cut at edges longer than this, in meters (0: never)
 	// A row of a simplified copy is at most this many tiles of its zoom
@@ -79,14 +80,16 @@ func LowTolerance(z int) float64 {
 // speed of its edges (see modeOfSpeeds), or fallback when the piece has too
 // few timed edges. fallback is the mode of the whole trace.
 //
-// The track is cut at ±180°. Each piece is then cut every MaxPoints points
-// or MaxLength meters, and the border point is repeated in the next line.
-// Pieces with less than 2 points are dropped.
+// The track is cut at ±180° and at edges longer than MaxJump: the GPS was
+// off or the point is wrong, so the edge is not a line on the ground. The
+// website cuts its line strings the same way. Each piece is then cut every
+// MaxPoints points or MaxLength meters, and the border point is repeated in
+// the next line. Pieces with less than 2 points are dropped.
 //
-// For low, the piece is also cut at GPS jumps (edges longer than
+// For low, the piece is cut at shorter GPS jumps (edges longer than
 // LowMaxJump), so a jump never shows at low zooms, and where the day
-// changes, so every row has the lines of one day. The lines keep the jumps:
-// serve draws them dimmer, like the current tiles.
+// changes, so every row has the lines of one day. The lines keep the jumps
+// up to MaxJump: serve draws them dimmer, like the current tiles.
 func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig) (lines []Line, low map[int]map[LowKey]*LowGroup) {
 	low = map[int]map[LowKey]*LowGroup{}
 	for _, piece := range splitDateline(validPoints(pts)) {
@@ -97,7 +100,9 @@ func BuildTrack(pts []Point, uploaded time.Time, fallback Mode, cfg SplitConfig)
 		if !ok {
 			mode = fallback
 		}
-		lines = append(lines, chunk(piece, uploaded, mode, cfg.MaxPoints, cfg.MaxLength)...)
+		for _, part := range splitJumps(piece, cfg.MaxJump) {
+			lines = append(lines, chunk(part, uploaded, mode, cfg.MaxPoints, cfg.MaxLength)...)
+		}
 		for _, jump := range splitJumps(piece, cfg.LowMaxJump) {
 			for _, part := range splitDays(jump, uploaded) {
 				start, _ := TimesOf(part, uploaded)

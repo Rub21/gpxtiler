@@ -26,7 +26,7 @@ const gpx11 = `<?xml version="1.0" encoding="UTF-8"?>
 const gpx10 = `<?xml version="1.0"?>
 <gpx version="1.0" xmlns="http://www.topografix.com/GPX/1/0">
  <trk><trkseg>
-  <trkpt lat="10" lon="20"/><trkpt lat="10.1" lon="20.1"/>
+  <trkpt lat="10" lon="20"/><trkpt lat="10.05" lon="20.05"/>
  </trkseg></trk>
 </gpx>
 `
@@ -132,7 +132,7 @@ func trk(id int64, name string) string {
 	if name != "" {
 		n = "<name>" + name + "</name>"
 	}
-	return fmt.Sprintf(` <trk>%s<osm:id>%d</osm:id><trkseg><trkpt lat="47.1" lon="9.5"/><trkpt lat="47.2" lon="9.6"/></trkseg></trk>
+	return fmt.Sprintf(` <trk>%s<osm:id>%d</osm:id><trkseg><trkpt lat="47.1" lon="9.5"/><trkpt lat="47.15" lon="9.55"/></trkseg></trk>
 `, n, id)
 }
 
