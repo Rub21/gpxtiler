@@ -63,12 +63,14 @@ func sameCell(a, b importer.XY, z int) bool {
 // The values are the brightness datamaps gives the lines of trace_segments
 // (short edges skipped, long edges dimmed) divided by the brightness of
 // their copies. Measured on 1% of the traces of the 2013 dump (2406 traces,
-// 10 million edges), with the copies of zoom 5, 8, 11 and 14.
+// 10 million edges), with the copies of zoom 5, 8, 11 and 14. Zoom 12 and
+// 13 now read the copy of zoom 13: their values are still the ones of the
+// copy of zoom 14 and need a new measure.
 var lowBright = [...]float64{
 	0.09, 0.11, 0.15, 0.19, 0.24, 0.29, // zoom 0-5
 	0.30, 0.36, 0.43, // zoom 6-8
 	0.45, 0.51, 0.56, // zoom 9-11
-	0.53, 0.48, 0.39, // zoom 12-14
+	0.53, 0.48, // zoom 12-13
 }
 
 // Renderer draws PNG tiles from the trace tables.

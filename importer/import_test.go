@@ -374,7 +374,7 @@ func TestBulkLoadMatchesNormal(t *testing.T) {
 	road := `<trk><osm:id>%d</osm:id><trkseg><trkpt lat="47.10" lon="9.50"/><trkpt lat="47.10" lon="9.52"/><trkpt lat="47.11" lon="9.54"/></trkseg></trk>
 `
 	trace := func(id int) string { return strings.Replace(road, "%d", strconv.Itoa(id), 1) }
-	tables := []string{"trace_segments", "trace_segments_z5", "trace_segments_z8", "trace_segments_z11"}
+	tables := []string{"trace_segments", "trace_segments_z5", "trace_segments_z8", "trace_segments_z11", "trace_segments_z13"}
 	read := func(conn *pgx.Conn, table string) []string {
 		rows, err := conn.Query(ctx, "SELECT concat_ws(' ', gpx_id, trackid, ST_AsText(geom)) FROM "+table+" ORDER BY 1")
 		if err != nil {

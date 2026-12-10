@@ -81,7 +81,7 @@ func commonFlags(fs *flag.FlagSet, cfg *importer.Config) *string {
 // lockWait is how long import and update wait for another run to finish.
 var lockWait = 30 * time.Minute
 
-// parseZooms reads "5,8,11,14" into a sorted list of zooms.
+// parseZooms reads "5,8,11,13" into a sorted list of zooms.
 func parseZooms(s string) ([]int, error) {
 	var zooms []int
 	for _, f := range strings.Split(s, ",") {
@@ -335,7 +335,7 @@ func runImport(args []string) error {
 	cfg := importer.DefaultConfig()
 	fs := flag.NewFlagSet("import", flag.ExitOnError)
 	db := commonFlags(fs, &cfg)
-	fs.Func("simplified-zooms", "zooms with a simplified copy of the lines (trace_segments_z<N>) for the low zoom tiles; update reads them from the database (env GPXTILER_SIMPLIFIED_ZOOMS, default 5,8,11,14)", func(s string) error {
+	fs.Func("simplified-zooms", "zooms with a simplified copy of the lines (trace_segments_z<N>) for the low zoom tiles; update reads them from the database (env GPXTILER_SIMPLIFIED_ZOOMS, default 5,8,11,13)", func(s string) error {
 		var err error
 		cfg.LowZooms, err = parseZooms(s)
 		return err

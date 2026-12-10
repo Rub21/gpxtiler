@@ -37,7 +37,7 @@ Run `gpxtiler <command> -h` to see all the flags. `-site` is `https://www.openst
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-simplified-zooms` | `5,8,11,14` | zooms that get a simplified copy of the lines |
+| `-simplified-zooms` | `5,8,11,13` | zooms that get a simplified copy of the lines |
 | `-mode-speeds` | `7,30,250` | speeds in km/h that split walk, bike, vehicle and plane |
 
 The dump needs `<osm:timestamp>` per trace (planet-dump-ng#38). Without it, the dump time is used as the upload time.
@@ -57,9 +57,19 @@ The dump needs `<osm:timestamp>` per trace (planet-dump-ng#38). Without it, the 
 
 ### Simplified copies
 
-The lines are stored five times, with less detail each time: the full lines in `trace_segments`, and a simplified copy for zoom 14, 11, 8 and 5 (`trace_segments_z14`, `_z11`, `_z8`, `_z5`). `update` fills the same copies.
+The lines are stored five times, with less detail each time: the full lines in `trace_segments`, and a simplified copy for zoom 13, 11, 8 and 5 (`trace_segments_z13`, `_z11`, `_z8`, `_z5`). `update` fills the same copies.
 
-A tile is drawn from the copy closest to its zoom, so the low zooms do not read millions of points. For example, at zoom 5 a trace of 10,000 points is 20 pixels long, so the copy keeps about 20 points.
+A tile is drawn from the copy of its zoom, or the next one above, so the low zooms do not read millions of points. For example, at zoom 5 a trace of 10,000 points is 20 pixels long, so the copy keeps about 20 points. From zoom 14 a tile reads the full lines.
+
+| Tile zoom | Table | Detail |
+|---|---|---|
+| z0 to z5 | `trace_segments_z5` | simplified to 1 pixel of z5 (about 4.9 km) |
+| z6 to z8 | `trace_segments_z8` | simplified to 1 pixel of z8 (about 610 m) |
+| z9 to z11 | `trace_segments_z11` | simplified to 1 pixel of z11 (about 76 m) |
+| z12, z13 | `trace_segments_z13` | simplified to 1 pixel of z13 (about 19 m) |
+| z14 to z20 | `trace_segments` | full lines |
+
+The vector tiles read the same tables at the same zooms.
 
 A row of a copy has the lines of one `<trkseg>` on one day (UTC). This way `started_at` gives the same day in the copies and in `trace_segments`.
 
