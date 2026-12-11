@@ -73,19 +73,29 @@ The vector tiles read the same tables at the same zooms.
 
 A row of a copy has lines of one `<trkseg>` on one day (UTC). This way `started_at` gives the same day in the copies and in `trace_segments`.
 
-A long trip is cut in several rows: a row is at most 4 tiles of the zoom of its copy wide or high (`-low-max-tiles`), or 500 points. So a tile only reads the lines near it, not the whole trip.
+### How a trace is cut into rows
 
-### How a trace is cut into lines
+A `<trkseg>` is cut into several rows, so a tile only reads the lines near it and not the whole trip. `trace_segments` uses the limits that the website uses for its line strings.
 
-A `<trkseg>` is cut into rows of `trace_segments` with the limits that the website uses for its line strings:
+| Table | A jump starts a new line | Biggest row | Points in a row | Other cuts |
+|---|---|---|---|---|
+| `trace_segments` | over 10 km | 50 km long | 500 | |
+| `trace_segments_z13` | over 2 km | 4 tiles of z13 wide or high (about 20 km) | 500 | day and mode |
+| `trace_segments_z11` | over 2 km | 4 tiles of z11 (about 78 km) | 500 | day and mode |
+| `trace_segments_z8` | over 2 km | 4 tiles of z8 (about 626 km) | 500 | day and mode |
+| `trace_segments_z5` | over 2 km | 4 tiles of z5 (about 5,000 km) | 500 | day and mode |
+
+A jump is two GPS points in a row that are far apart, for example after a tunnel. The line between them is not a real path, so the trace is cut there and that line is not stored. In `trace_segments` a jump of 2 to 10 km stays: `serve` draws it dimmer. The copies draw every line with the same brightness, so they cut at 2 km.
+
+All the tables are also cut at ±180°. One straight edge that is longer than the limit stays whole.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-max-points` | 500 | points in one line |
-| `-max-length` | 50000 | meters in one line |
-| `-max-jump` | 10000 | a jump between two points longer than this starts a new line |
-
-So a line is never a long straight jump, and a tile does not read lines that are far from it.
+| `-max-points` | 500 | points in one row |
+| `-max-length` | 50000 | meters in one line of `trace_segments` |
+| `-max-jump` | 10000 | meters of a jump that starts a new line in `trace_segments` |
+| `-low-max-jump` | 2000 | meters of a jump that cuts the line in the copies |
+| `-low-max-tiles` | 4 | tiles of its zoom that a row of a copy can be wide or high |
 
 ### Start time and transport mode
 
@@ -129,6 +139,18 @@ It is the format of the osm2pgsql expire files, so the same file works for the P
 - `tilekiln generate tiles --config config.yaml < expire-<time>.txt` regenerates the stored vector tiles.
 
 The files list zoom 0 to 14 (`-expire-min-zoom`, `-expire-max-zoom`): the zooms that are kept on disk.
+
+`-expire-dir` can have several folders, separated by commas: each reader deletes the files it has applied, so each one needs its own. A folder with `{year}` in its name gets one file per year, with only the tiles of the lines of that year:
+
+```
+gpxtiler update -rss -expire-dir "/data/expire/png,/data/expire/vector/{year}"
+
+/data/expire/png/expire-<time>.txt            every tile that changed
+/data/expire/vector/2019/expire-<time>.txt    the tiles of the lines of 2019
+/data/expire/vector/2026/expire-<time>.txt    the tiles of the lines of 2026
+```
+
+This is for the vector tiles, which have one tileset per year: when a trace of 2019 is added or deleted, only the tileset of 2019 is drawn again.
 
 ## Development
 

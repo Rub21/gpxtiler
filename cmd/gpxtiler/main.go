@@ -73,7 +73,7 @@ func commonFlags(fs *flag.FlagSet, cfg *importer.Config) *string {
 	fs.Float64Var(&cfg.MaxJump, "max-jump", cfg.MaxJump, "start a new line at GPS jumps longer than this many meters, 0 to keep them")
 	fs.Float64Var(&cfg.LowMaxJump, "low-max-jump", cfg.LowMaxJump, "cut the simplified copies at GPS jumps longer than this many meters, 0 to keep them")
 	fs.Float64Var(&cfg.LowMaxTiles, "low-max-tiles", cfg.LowMaxTiles, "a row of a simplified copy is at most this many tiles of its zoom wide or high, 0 for no limit")
-	fs.StringVar(&cfg.ExpireDir, "expire-dir", envOr("GPXTILER_EXPIRE_DIR", ""), "folder for the expire files, or several separated by commas (one per reader), empty to disable (env GPXTILER_EXPIRE_DIR)")
+	fs.StringVar(&cfg.ExpireDir, "expire-dir", envOr("GPXTILER_EXPIRE_DIR", ""), "folder for the expire files, or several separated by commas (one per reader); a folder with {year} in its name gets one file per year of the lines; empty to disable (env GPXTILER_EXPIRE_DIR)")
 	fs.IntVar(&cfg.ExpireMinZoom, "expire-min-zoom", envInt("GPXTILER_EXPIRE_MIN_ZOOM", cfg.ExpireMinZoom), "lowest zoom in the expire files (env GPXTILER_EXPIRE_MIN_ZOOM)")
 	fs.IntVar(&cfg.ExpireMaxZoom, "expire-max-zoom", envInt("GPXTILER_EXPIRE_MAX_ZOOM", cfg.ExpireMaxZoom), "highest zoom in the expire files (env GPXTILER_EXPIRE_MAX_ZOOM)")
 	fs.DurationVar(&lockWait, "lock-wait", lockWait, "when another import or update is running, wait this long for it")
