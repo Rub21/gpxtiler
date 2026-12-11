@@ -35,7 +35,7 @@ type Config struct {
 	LowMaxJump     float64    // the simplified copies are cut at edges longer than this many meters
 	LowMaxTiles    float64    // a row of a simplified copy is at most this many tiles of its zoom wide or high
 	Speeds         ModeSpeeds // upper speeds of walk, bike and vehicle; update reads them from dump_state
-	ExpireDir      string     // "" disables expire files
+	ExpireDir      string     // folders for the expire files, see NewExpire; "" disables them
 	ExpireMinZoom  int        // expire files have the tiles from ExpireMinZoom to ExpireMaxZoom
 	ExpireMaxZoom  int
 	MaxDeleteRatio float64 // stop if the run would delete more than this share of traces
@@ -389,15 +389,16 @@ func deleteTraces(ctx context.Context, conn *pgx.Conn, ids []int64, exp *Expire)
 			return i, err
 		}
 		if exp != nil {
-			rows, err := tx.Query(ctx, "SELECT ST_AsBinary(ST_Force2D(geom)) FROM trace_segments WHERE gpx_id = ANY($1)", part)
+			rows, err := tx.Query(ctx, "SELECT ST_AsBinary(ST_Force2D(geom)), started_at FROM trace_segments WHERE gpx_id = ANY($1)", part)
 			if err != nil {
 				tx.Rollback(ctx)
 				return i, err
 			}
 			var wkb []byte
-			_, err = pgx.ForEachRow(rows, []any{&wkb}, func() error {
+			var started time.Time
+			_, err = pgx.ForEachRow(rows, []any{&wkb, &started}, func() error {
 				pts, err := ParseWKBLineString(wkb)
-				exp.AddLine(pts)
+				exp.AddLine(pts, started)
 				return err
 			})
 			if err == nil {
@@ -440,7 +441,7 @@ func (b *batch) addParsed(p *parsed, exp *Expire) int {
 	writeTags(&b.tags, p.t)
 	b.segments.Write(p.segRows)
 	for _, l := range p.lines {
-		exp.AddLine(l.Points)
+		exp.AddLine(l.Points, l.Start)
 	}
 	for z, rows := range p.lowRows {
 		if b.low == nil {

@@ -8,6 +8,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,36 +21,55 @@ import (
 //
 // While import runs the file ends in ".part". At the end it is renamed to
 // ".txt", so render only reads finished files. A nil *Expire does nothing.
+//
+// A folder with "{year}" in its name gets one file per year, with only the
+// tiles of the lines of that year (see NewExpire).
 type Expire struct {
 	minZoom int
 	maxZoom int
 	tiles   map[uint64]struct{} // key: zoom<<58 | x<<29 | y
 	pending []uint64
-	path    string   // final path, without ".part"
+	path    string   // final path, without ".part"; "" when all the folders are per year
 	copies  []string // the same file in the other folders
 	file    *os.File
+
+	runTime  time.Time
+	yearDirs []string        // the folders with "{year}"
+	years    map[int]*Expire // one per year with lines, made on the first line
+	err      error           // a year folder could not be made: Flush returns it
 }
+
+// yearMark is the part of a folder name that is replaced by the year.
+const yearMark = "{year}"
 
 // NewExpire prepares an expire file in dirs: one folder, or several
 // separated by commas, that get the same file (one per reader: the PNG
 // render and Tilekiln each delete the files they have applied). Leftover
 // ".part" files from a run that stopped are renamed to ".txt" first, so
 // their tiles are not lost.
+//
+// A folder with "{year}" in its name, like /data/expire/vector/{year}, is
+// one folder per year: 2019/, 2026/, ... Each gets a file with only the
+// tiles of the lines that start in that year (UTC), so a tile set that has
+// the traces of one year only redraws what changed in it. The year is the
+// one of started_at, the same that picks the partition of the line.
 func NewExpire(dirs string, minZoom, maxZoom int, runTime time.Time) (*Expire, error) {
 	if minZoom < 0 || maxZoom < minZoom || maxZoom > 28 {
 		return nil, fmt.Errorf("expire zooms %d-%d are out of range", minZoom, maxZoom)
 	}
 	name := "expire-" + runTime.UTC().Format("20060102T150405Z") + ".txt"
-	e := &Expire{minZoom: minZoom, maxZoom: maxZoom, tiles: map[uint64]struct{}{}}
+	e := &Expire{minZoom: minZoom, maxZoom: maxZoom, tiles: map[uint64]struct{}{}, runTime: runTime}
 	for _, dir := range strings.Split(dirs, ",") {
 		dir = strings.TrimSpace(dir)
 		if dir == "" {
 			continue
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if strings.Contains(dir, yearMark) {
+			e.yearDirs = append(e.yearDirs, dir)
+		} else if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
-		left, err := filepath.Glob(filepath.Join(dir, "*.txt.part"))
+		left, err := filepath.Glob(filepath.Join(strings.ReplaceAll(dir, yearMark, "*"), "*.txt.part"))
 		if err != nil {
 			return nil, err
 		}
@@ -57,23 +78,56 @@ func NewExpire(dirs string, minZoom, maxZoom int, runTime time.Time) (*Expire, e
 				return nil, err
 			}
 		}
+		if strings.Contains(dir, yearMark) {
+			continue
+		}
 		if e.path == "" {
 			e.path = filepath.Join(dir, name)
 		} else {
 			e.copies = append(e.copies, filepath.Join(dir, name))
 		}
 	}
-	if e.path == "" {
+	if e.path == "" && len(e.yearDirs) == 0 {
 		return nil, errors.New("no expire folder")
 	}
 	return e, nil
 }
 
-// AddLine marks every tile the line goes through.
-func (e *Expire) AddLine(pts []XY) {
+// AddLine marks every tile the line goes through. start is the started_at
+// of the line: it says which year the tiles go to in the folders per year.
+func (e *Expire) AddLine(pts []XY, start time.Time) {
 	if e == nil || len(pts) == 0 {
 		return
 	}
+	e.addLine(pts)
+	if len(e.yearDirs) > 0 {
+		if y := e.year(start.UTC().Year()); y != nil {
+			y.addLine(pts)
+		}
+	}
+}
+
+// year returns the Expire of one year, in the folders per year.
+func (e *Expire) year(year int) *Expire {
+	if y, ok := e.years[year]; ok {
+		return y
+	}
+	dirs := strings.ReplaceAll(strings.Join(e.yearDirs, ","), yearMark, strconv.Itoa(year))
+	y, err := NewExpire(dirs, e.minZoom, e.maxZoom, e.runTime)
+	if err != nil {
+		if e.err == nil {
+			e.err = err
+		}
+		return nil
+	}
+	if e.years == nil {
+		e.years = map[int]*Expire{}
+	}
+	e.years[year] = y
+	return y
+}
+
+func (e *Expire) addLine(pts []XY) {
 	if len(pts) == 1 {
 		e.addSegment(pts[0], pts[0])
 	}
@@ -137,7 +191,22 @@ func (e *Expire) addTile(x, y, n int) {
 // Flush writes the new tiles to disk. Import calls it before each commit,
 // so a tile is never lost: at worst it is written twice.
 func (e *Expire) Flush() error {
-	if e == nil || len(e.pending) == 0 {
+	if e == nil {
+		return nil
+	}
+	if e.err != nil {
+		return e.err
+	}
+	for _, y := range e.years {
+		if err := y.Flush(); err != nil {
+			return err
+		}
+	}
+	if len(e.pending) == 0 {
+		return nil
+	}
+	if e.path == "" {
+		e.pending = e.pending[:0]
 		return nil
 	}
 	if e.file == nil {
@@ -161,8 +230,9 @@ func (e *Expire) Flush() error {
 	return nil
 }
 
-// Close writes the last tiles and renames the file to ".txt".
-// It returns the final path, or "" when there were no tiles.
+// Close writes the last tiles and renames the files to ".txt".
+// It returns the final path, or "" when there were no tiles. When all the
+// folders are per year, it is the path of the file of the first year.
 func (e *Expire) Close() (string, error) {
 	if e == nil {
 		return "", nil
@@ -170,8 +240,23 @@ func (e *Expire) Close() (string, error) {
 	if err := e.Flush(); err != nil {
 		return "", err
 	}
+	first := ""
+	years := make([]int, 0, len(e.years))
+	for year := range e.years {
+		years = append(years, year)
+	}
+	slices.Sort(years)
+	for _, year := range years {
+		p, err := e.years[year].Close()
+		if err != nil {
+			return "", err
+		}
+		if first == "" {
+			first = p
+		}
+	}
 	if e.file == nil {
-		return "", nil
+		return first, nil
 	}
 	if err := e.file.Close(); err != nil {
 		return "", err
