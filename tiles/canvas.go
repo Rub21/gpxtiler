@@ -59,15 +59,15 @@ func (c *Canvas) Empty() bool {
 	return true
 }
 
-// put adds brightness to one pixel. hue is the direction as a turn (0-1).
-func (c *Canvas) put(x, y, bright, hue float64) {
+// put adds brightness to one pixel. co and s are the cosine and sine of
+// the direction.
+func (c *Canvas) put(x, y, bright, co, s float64) {
 	x0, y0 := int(math.Floor(x)), int(math.Floor(y))
 	if x0 < 0 || y0 < 0 || x0 >= c.Size || y0 >= c.Size {
 		return
 	}
 	i := y0*c.Size + x0
 	c.bright[i] += bright
-	s, co := math.Sincos(hue * 2 * math.Pi)
 	c.cx[i] += bright * co
 	c.cy[i] += bright * s
 }
@@ -93,11 +93,13 @@ func (c *Canvas) Line(x0, y0, x1, y1, bright, hue float64) {
 		x0, x1 = x1, x0
 		y0, y1 = y1, y0
 	}
+	// The direction is the same for every pixel of the line.
+	s, co := math.Sincos(hue * 2 * math.Pi)
 	plot := func(x, y, b float64) {
 		if steep {
-			c.put(y, x, b, hue)
+			c.put(y, x, b, co, s)
 		} else {
-			c.put(x, y, b, hue)
+			c.put(x, y, b, co, s)
 		}
 	}
 
