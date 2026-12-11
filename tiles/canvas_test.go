@@ -21,7 +21,7 @@ func TestDirectionColors(t *testing.T) {
 	}
 	for _, c := range cases {
 		cv := NewCanvas(4)
-		cv.put(1, 1, 0.1, c.hue)
+		putHue(cv, 1, 1, 0.1, c.hue)
 		p := cv.Image().NRGBAAt(1, 1)
 		if absDiff(p.R, c.wantR) > 1 || absDiff(p.G, c.wantG) > 1 || absDiff(p.B, c.wantB) > 1 {
 			t.Errorf("%s: got %v, want %d,%d,%d", c.name, p, c.wantR, c.wantG, c.wantB)
@@ -39,8 +39,8 @@ func absDiff(a, b byte) int {
 // Two lines in opposite directions cancel the color: the pixel is gray.
 func TestOppositeDirectionsAreGray(t *testing.T) {
 	cv := NewCanvas(4)
-	cv.put(1, 1, 0.1, 0)
-	cv.put(1, 1, 0.1, 0.5)
+	putHue(cv, 1, 1, 0.1, 0)
+	putHue(cv, 1, 1, 0.1, 0.5)
 	p := cv.Image().NRGBAAt(1, 1)
 	if absDiff(p.R, p.G) > 1 || absDiff(p.G, p.B) > 1 {
 		t.Errorf("got %v, want gray", p)
@@ -52,7 +52,7 @@ func TestOppositeDirectionsAreGray(t *testing.T) {
 func TestManyLinesAreCapped(t *testing.T) {
 	cv := NewCanvas(4)
 	for range 100 {
-		cv.put(1, 1, 0.1, 0)
+		putHue(cv, 1, 1, 0.1, 0)
 	}
 	p := cv.Image().NRGBAAt(1, 1)
 	want := [3]float64{255*.4 + 255*.6, 255*.4 + 63.75*.6, 255*.4 + 63.75*.6}
@@ -88,4 +88,10 @@ func TestJumpLength(t *testing.T) {
 	if d := jumpLength(15); math.Abs(d-14.93*1.5) > 0.02 {
 		t.Errorf("jump at z15 = %.2f m", d)
 	}
+}
+
+// putHue is put with the direction as a turn (0-1), like Line gives it.
+func putHue(c *Canvas, x, y, bright, hue float64) {
+	s, co := math.Sincos(hue * 2 * math.Pi)
+	c.put(x, y, bright, co, s)
 }
