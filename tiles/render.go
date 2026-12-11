@@ -63,12 +63,14 @@ func sameCell(a, b importer.XY, z int) bool {
 // The values are the brightness datamaps gives the lines of trace_segments
 // (short edges skipped, long edges dimmed) divided by the brightness of
 // their copies. Measured on 1% of the traces of the 2013 dump (2406 traces,
-// 10 million edges), with the copies of zoom 5, 8, 11 and 14.
+// 10 million edges), with the copies of zoom 5, 8, 11 and 14. Zoom 12 and
+// 13 now read the copy of zoom 13: their values are still the ones of the
+// copy of zoom 14 and need a new measure.
 var lowBright = [...]float64{
 	0.09, 0.11, 0.15, 0.19, 0.24, 0.29, // zoom 0-5
 	0.30, 0.36, 0.43, // zoom 6-8
 	0.45, 0.51, 0.56, // zoom 9-11
-	0.53, 0.48, 0.39, // zoom 12-14
+	0.53, 0.48, // zoom 12-13
 }
 
 // Renderer draws PNG tiles from the trace tables.
@@ -153,8 +155,8 @@ func quantizeImage(img image.Image, n int) *image.Paletted {
 func (r *Renderer) Draw(ctx context.Context, z, x, y int) (*Canvas, error) {
 	// Rows touching the tile, with one pixel of margin. Lines are not
 	// clipped or simplified in SQL: that would change the length of the
-	// edges and so their brightness. Import already cuts lines every 1000
-	// points or 50 km, so the rows are small.
+	// edges and so their brightness. Import already cuts lines every 500
+	// points or 50 km and at GPS jumps over 10 km, so the rows are small.
 	table, low := r.table(z)
 	// trace_segments has the altitude in Z: the tile does not use it.
 	sql := "SELECT ST_AsBinary(ST_Force2D(geom)) FROM " + table + " WHERE geom && ST_TileEnvelope($1, $2, $3, margin => 1.0 / 256)"

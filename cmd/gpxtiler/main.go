@@ -70,7 +70,9 @@ func commonFlags(fs *flag.FlagSet, cfg *importer.Config) *string {
 	fs.IntVar(&cfg.BatchSize, "batch", cfg.BatchSize, "traces per transaction")
 	fs.IntVar(&cfg.MaxPoints, "max-points", cfg.MaxPoints, "cut lines after this many points")
 	fs.Float64Var(&cfg.MaxLength, "max-length", cfg.MaxLength, "cut lines after this many meters")
+	fs.Float64Var(&cfg.MaxJump, "max-jump", cfg.MaxJump, "start a new line at GPS jumps longer than this many meters, 0 to keep them")
 	fs.Float64Var(&cfg.LowMaxJump, "low-max-jump", cfg.LowMaxJump, "cut the simplified copies at GPS jumps longer than this many meters, 0 to keep them")
+	fs.Float64Var(&cfg.LowMaxTiles, "low-max-tiles", cfg.LowMaxTiles, "a row of a simplified copy is at most this many tiles of its zoom wide or high, 0 for no limit")
 	fs.StringVar(&cfg.ExpireDir, "expire-dir", envOr("GPXTILER_EXPIRE_DIR", ""), "folder for the expire files, or several separated by commas (one per reader), empty to disable (env GPXTILER_EXPIRE_DIR)")
 	fs.IntVar(&cfg.ExpireMinZoom, "expire-min-zoom", envInt("GPXTILER_EXPIRE_MIN_ZOOM", cfg.ExpireMinZoom), "lowest zoom in the expire files (env GPXTILER_EXPIRE_MIN_ZOOM)")
 	fs.IntVar(&cfg.ExpireMaxZoom, "expire-max-zoom", envInt("GPXTILER_EXPIRE_MAX_ZOOM", cfg.ExpireMaxZoom), "highest zoom in the expire files (env GPXTILER_EXPIRE_MAX_ZOOM)")
@@ -81,7 +83,7 @@ func commonFlags(fs *flag.FlagSet, cfg *importer.Config) *string {
 // lockWait is how long import and update wait for another run to finish.
 var lockWait = 30 * time.Minute
 
-// parseZooms reads "5,8,11,14" into a sorted list of zooms.
+// parseZooms reads "5,8,11,13" into a sorted list of zooms.
 func parseZooms(s string) ([]int, error) {
 	var zooms []int
 	for _, f := range strings.Split(s, ",") {
@@ -335,7 +337,7 @@ func runImport(args []string) error {
 	cfg := importer.DefaultConfig()
 	fs := flag.NewFlagSet("import", flag.ExitOnError)
 	db := commonFlags(fs, &cfg)
-	fs.Func("simplified-zooms", "zooms with a simplified copy of the lines (trace_segments_z<N>) for the low zoom tiles; update reads them from the database (env GPXTILER_SIMPLIFIED_ZOOMS, default 5,8,11,14)", func(s string) error {
+	fs.Func("simplified-zooms", "zooms with a simplified copy of the lines (trace_segments_z<N>) for the low zoom tiles; update reads them from the database (env GPXTILER_SIMPLIFIED_ZOOMS, default 5,8,11,13)", func(s string) error {
 		var err error
 		cfg.LowZooms, err = parseZooms(s)
 		return err

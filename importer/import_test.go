@@ -209,11 +209,12 @@ func TestImportSync(t *testing.T) {
 	if n := count(t, conn, "SELECT count(*) FROM trace_segments WHERE gpx_id = 10"); n != 2 {
 		t.Errorf("trace 10 should be cut at the date line, got %d lines", n)
 	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments_z8 WHERE gpx_id = 10 AND ST_NumGeometries(geom) = 2"); n != 1 {
-		t.Errorf("trace 10 low should have 2 parts")
-	}
-	if n := count(t, conn, "SELECT count(*) FROM trace_segments_z5 WHERE gpx_id = 10 AND ST_NumGeometries(geom) = 2"); n != 1 {
-		t.Errorf("trace 10 low should have 2 parts")
+	// The two sides of the date line are far apart: a row each in the copies,
+	// so no row has a bounding box as wide as the world.
+	for _, tb := range []string{"trace_segments_z8", "trace_segments_z5"} {
+		if n := count(t, conn, "SELECT count(*) FROM "+tb+" WHERE gpx_id = 10 AND ST_NumGeometries(geom) = 1 AND ST_XMax(geom) - ST_XMin(geom) < 1000"); n != 2 {
+			t.Errorf("trace 10 should have 2 rows in %s, got %d", tb, n)
+		}
 	}
 	if st.ExpireFile == "" || st.ExpireTiles == 0 {
 		t.Fatalf("no expire file: %+v", st)
@@ -252,7 +253,7 @@ func TestImportKeepsNewerTraces(t *testing.T) {
 	conn := testConn(t)
 	ctx := context.Background()
 	cfg := testConfig(t.TempDir())
-	body := ` <trk><osm:id>%d</osm:id><trkseg><trkpt lat="47.1" lon="9.5"/><trkpt lat="47.2" lon="9.6"/></trkseg></trk>
+	body := ` <trk><osm:id>%d</osm:id><trkseg><trkpt lat="47.1" lon="9.5"/><trkpt lat="47.15" lon="9.55"/></trkseg></trk>
 `
 	first := ""
 	for _, id := range []int{1, 2, 3, 50} { // 50 came from the RSS
@@ -374,7 +375,7 @@ func TestBulkLoadMatchesNormal(t *testing.T) {
 	road := `<trk><osm:id>%d</osm:id><trkseg><trkpt lat="47.10" lon="9.50"/><trkpt lat="47.10" lon="9.52"/><trkpt lat="47.11" lon="9.54"/></trkseg></trk>
 `
 	trace := func(id int) string { return strings.Replace(road, "%d", strconv.Itoa(id), 1) }
-	tables := []string{"trace_segments", "trace_segments_z5", "trace_segments_z8", "trace_segments_z11"}
+	tables := []string{"trace_segments", "trace_segments_z5", "trace_segments_z8", "trace_segments_z11", "trace_segments_z13"}
 	read := func(conn *pgx.Conn, table string) []string {
 		rows, err := conn.Query(ctx, "SELECT concat_ws(' ', gpx_id, trackid, ST_AsText(geom)) FROM "+table+" ORDER BY 1")
 		if err != nil {

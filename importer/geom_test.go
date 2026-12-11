@@ -121,6 +121,25 @@ func TestBuildTrackCutsLowAtJumps(t *testing.T) {
 	}
 }
 
+// A jump longer than MaxJump starts a new line; a shorter one stays.
+func TestBuildTrackCutsAtJumps(t *testing.T) {
+	pts := []Point{
+		{Lon: 9.00, Lat: 47}, {Lon: 9.01, Lat: 47}, {Lon: 9.02, Lat: 47},
+		{Lon: 9.06, Lat: 47}, // about 3 km away: stays
+		{Lon: 9.07, Lat: 47},
+		{Lon: 9.50, Lat: 47}, // about 33 km away: new line
+		{Lon: 9.51, Lat: 47}, {Lon: 9.52, Lat: 47},
+		{Lon: 10.5, Lat: 47}, // one point alone after a jump: dropped
+	}
+	lines, _ := BuildTrack(pts, testUploaded, ModeUnknown, SplitConfig{MaxPoints: 1000, MaxLength: 1e9, MaxJump: 10000})
+	if len(lines) != 2 || len(lines[0].Points) != 5 || len(lines[1].Points) != 3 {
+		t.Fatalf("lines = %d, want 2 with 5 and 3 points", len(lines))
+	}
+	if lines[1].Points[0] != ToMercator(9.50, 47) {
+		t.Errorf("the second line starts at %v, want the point after the jump", lines[1].Points[0])
+	}
+}
+
 func TestBuildTrackDropsShortPieces(t *testing.T) {
 	lines, low := BuildTrack([]Point{{Lon: 1, Lat: 1}}, testUploaded, ModeUnknown, SplitConfig{MaxPoints: 1000, LowZooms: []int{8}})
 	if len(lines) != 0 || len(low[8]) != 0 {
@@ -353,5 +372,57 @@ func TestParseWKBLineStringZ(t *testing.T) {
 	}
 	if _, _, err := ParseWKBLineStringZ(EWKBLineString([]XY{{1, 2}, {3, 4}})); err == nil {
 		t.Errorf("a 2D line should not be read as a line with Z")
+	}
+}
+
+// A long line of a copy is cut in rows of at most limit meters, and the
+// point of the cut is in both rows, so no edge is lost.
+func TestCutLow(t *testing.T) {
+	var line []XY
+	for i := 0; i <= 100; i++ {
+		line = append(line, XY{float64(i) * 100, 0}) // 10 km, a point every 100 m
+	}
+	rows := cutLow([][]XY{line}, 1000, 1000)
+	if len(rows) != 10 {
+		t.Fatalf("rows = %d, want 10", len(rows))
+	}
+	edges := 0
+	var last XY
+	for i, row := range rows {
+		if len(row) != 1 {
+			t.Fatalf("row %d has %d parts", i, len(row))
+		}
+		p := row[0]
+		if w := p[len(p)-1][0] - p[0][0]; w > 1000 {
+			t.Errorf("row %d is %v m wide", i, w)
+		}
+		if i > 0 && p[0] != last {
+			t.Errorf("row %d starts at %v, the row before ends at %v", i, p[0], last)
+		}
+		last = p[len(p)-1]
+		edges += len(p) - 1
+	}
+	if edges != 100 {
+		t.Errorf("edges = %d, want 100", edges)
+	}
+
+	// Two small parts that are close stay in one row; a far one gets its own.
+	a := []XY{{0, 0}, {100, 0}}
+	b := []XY{{200, 0}, {300, 0}}
+	far := []XY{{50000, 0}, {50100, 0}}
+	if rows := cutLow([][]XY{a, b, far}, 1000, 1000); len(rows) != 2 || len(rows[0]) != 2 || len(rows[1]) != 1 {
+		t.Errorf("rows = %v, want [a b] and [far]", rows)
+	}
+	// One edge longer than the limit stays whole.
+	if rows := cutLow([][]XY{{{0, 0}, {5000, 0}, {5100, 0}}}, 1000, 1000); len(rows) != 2 || len(rows[0][0]) != 2 {
+		t.Errorf("long edge: rows = %v", rows)
+	}
+	// The points limit.
+	if rows := cutLow([][]XY{line}, 1e9, 11); len(rows) != 10 {
+		t.Errorf("max points: rows = %d, want 10", len(rows))
+	}
+	// No limit: one row with all the parts.
+	if rows := cutLow([][]XY{a, far}, 0, 1000); len(rows) != 1 || len(rows[0]) != 2 {
+		t.Errorf("no limit: rows = %v", rows)
 	}
 }
